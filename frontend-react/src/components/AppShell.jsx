@@ -1,144 +1,175 @@
-import React from "react";
-import { useNavigate } from "react-router-dom";
-import { Download, HardDrive, Menu, Search, Settings, X } from "lucide-react";
-import { MobileModeBar, ModeSwitcher, ProfileDropdown } from "@/components/TopBarControls";
+import React, { useEffect, useRef, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
+import { Download, HelpCircle, Menu, Search, X } from "lucide-react";
+import { CloudLogo } from "@/components/BrandLogo";
+import { ProfileDropdown } from "@/components/TopBarControls";
 import { formatStorageGb } from "@/lib/format";
 import { usePwa } from "@/lib/pwa";
+import { DRIVE_THEME } from "@/lib/theme";
 
 export function AppShell({
-  theme,
-  mode,
-  subtitle,
-  logo,
+  theme = DRIVE_THEME,
   onBrandClick,
-  navItems,
+  navItems = [],
   activeNav,
   onSelectNav,
   secondaryLinks = [],
   storage,
-  showSettingsFooter = true,
-  adminFooter = null,
-  searchQuery,
+  searchQuery = "",
   onSearchChange,
-  searchPlaceholder = "Search...",
+  searchPlaceholder = "Search in PocketNode",
   sidebarOpen,
   setSidebarOpen,
   serverInfo = null,
-  bottomReserveClass = "pb-28 lg:pb-12",
-  sidebarBottomPadClass = "",
+  bottomBar = null,
   children,
 }) {
-  const navigate = useNavigate();
   const { isStandalone, promptInstall } = usePwa();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
   const storagePct = storage?.total_bytes
     ? Math.min(100, Math.round((storage.used_bytes / storage.total_bytes) * 100))
     : 0;
 
+  // Minimal page transition: fade + gentle rise on route change.
+  // Toggles a class (no remount) so component state/scroll survive.
+  const mainRef = useRef(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+    el.classList.remove("pn-page-in");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("pn-page-in");
+  }, [pathname]);
+
+
   return (
     <div
-      style={{ background: theme.pageBg }}
-      className="text-[#0B0F19] min-h-screen flex w-full overflow-x-hidden"
+      style={{ backgroundColor: theme.pageBg }}
+      className="text-[#1F2937] h-dvh flex w-full overflow-hidden overscroll-none"
     >
       {sidebarOpen && (
         <div
           onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-[#0B0F19]/45 z-40 lg:hidden backdrop-blur-xs"
+          className="fixed inset-0 bg-gray-900/35 z-40 lg:hidden"
         />
       )}
 
-      {/* ==================== SIDEBAR (Subtle Glass) ==================== */}
+      {/* ==================== LEFT SIDEBAR (Google Drive Style) ==================== */}
       <aside
-        style={{ backgroundColor: theme.sidebarBg, borderColor: theme.borderSubtle }}
-        className={`fixed inset-y-0 left-0 z-50 w-[264px] max-w-[82vw] backdrop-blur-xl border-r flex flex-col justify-between transition-transform duration-300 ease-in-out lg:static lg:translate-x-0 shrink-0 ${
-          sidebarOpen ? "translate-x-0" : "-translate-x-full"
-        } ${sidebarBottomPadClass}`}
+        style={{ backgroundColor: theme.sidebarBg }}
+        className={`fixed inset-y-0 left-0 z-50 w-[244px] max-w-[82vw] flex flex-col justify-between transition-transform duration-200 ease-out lg:static lg:h-full lg:translate-x-0 shrink-0 border-r border-gray-200/70 ${
+          sidebarOpen ? "translate-x-0 shadow-xl lg:shadow-none" : "-translate-x-full"
+        }`}
       >
         <div className="flex-1 overflow-y-auto no-scrollbar">
-          <div className="h-16 sm:h-20 px-5 sm:px-6 flex items-center justify-between">
+          <div className="h-16 pl-5 pr-3 flex items-center justify-between">
             <button
               type="button"
               onClick={onBrandClick}
-              className="flex items-center gap-3 cursor-pointer text-left"
+              className="h-10 flex items-center gap-2.5 cursor-pointer text-left shrink-0"
             >
-              <div className="w-9 h-9 flex items-center justify-center shrink-0">{logo}</div>
-              <div>
-                <div className="font-bold text-[19px] tracking-tight text-[#0B0F19] leading-tight">
-                  PocketNode
-                </div>
-                <div className="text-[12px] font-medium text-gray-500">{subtitle}</div>
-              </div>
+              <CloudLogo className="w-8 h-7" />
+              <span className="font-semibold text-[19px] tracking-tight text-[#111827]">
+                PocketNode
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden p-1.5 rounded-lg text-gray-500 hover:bg-white/70"
+              className="lg:hidden w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-full shrink-0 text-gray-500 hover:bg-gray-200/60 cursor-pointer"
               aria-label="Close sidebar"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <MobileModeBar current={mode} theme={theme} onSelect={() => setSidebarOpen(false)} />
-
-          <nav className="px-3 mt-1 space-y-1">
+          <nav aria-label="Primary" className="px-3 mt-1 space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const navClass = (isActive) =>
+                `w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[14px] transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-[#E8F0FE] text-[#1A73E8] font-semibold"
+                    : "text-[#374151] font-medium hover:bg-[#EDF2FA]"
+                }`;
+              const renderContent = (isActive) => (
+                <>
+                  <Icon
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      isActive ? "text-[#1A73E8]" : "text-[#4B5563]"
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </>
+              );
               const isActive =
                 activeNav === item.id || (item.matchActive && item.matchActive(activeNav));
+
+              // URL-driven items navigate via NavLink (proper history/back support);
+              // legacy items without a path fall back to the onSelectNav callback.
+              if (item.path) {
+                return (
+                  <NavLink
+                    key={item.id || item.path}
+                    to={item.path}
+                    end={item.end ?? false}
+                    onClick={() => setSidebarOpen(false)}
+                    className={({ isActive: linkActive }) => navClass(linkActive || isActive)}
+                  >
+                    {({ isActive: linkActive }) => renderContent(linkActive || isActive)}
+                  </NavLink>
+                );
+              }
+
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? "page" : undefined}
                   onClick={() => {
-                    onSelectNav(item.id);
+                    onSelectNav?.(item.id);
                     setSidebarOpen(false);
                   }}
-                  style={
-                    isActive
-                      ? { backgroundColor: theme.accentSoft, color: theme.accent }
-                      : undefined
-                  }
-                  className={`relative w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14.5px] transition-all cursor-pointer ${
-                    isActive
-                      ? "font-semibold shadow-2xs"
-                      : "text-[#0B0F19]/80 font-medium hover:bg-white/65"
-                  }`}
+                  className={navClass(isActive)}
                 >
-                  {isActive && (
-                    <span
-                      style={{ background: theme.accentGradient }}
-                      className="absolute -left-3 top-1/2 -translate-y-1/2 w-1.5 h-6 rounded-r-full"
-                    />
-                  )}
-                  <Icon
-                    style={isActive ? { color: theme.accent } : undefined}
-                    className={`w-[19px] h-[19px] ${isActive ? "" : "text-[#0B0F19]/65"}`}
-                  />
-                  <span>{item.label}</span>
+                  {renderContent(isActive)}
                 </button>
               );
             })}
 
             {secondaryLinks.length > 0 && (
-              <div className="hidden sm:block pt-2 mt-2 border-t border-gray-200/70 space-y-1">
+              <div className="pt-2 mt-2 border-t border-gray-200/80 space-y-0.5">
                 {secondaryLinks.map((link) => {
                   const Icon = link.icon;
-                  return (
-                    <button
-                      key={link.path}
-                      type="button"
-                      onClick={() => {
-                        setSidebarOpen(false);
-                        navigate(link.path);
-                      }}
-                      className="w-full flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium text-[#0B0F19]/80 hover:bg-white/65 transition-all cursor-pointer"
-                    >
+                  const navClass = (isActive) =>
+                    `w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-[14px] transition-colors cursor-pointer ${
+                      isActive
+                        ? "bg-[#E8F0FE] text-[#1A73E8] font-semibold"
+                        : "text-[#374151] font-medium hover:bg-[#EDF2FA]"
+                    }`;
+                  const renderContent = (isActive) => (
+                    <>
                       <Icon
-                        style={{ color: link.accentColor || theme.accent }}
-                        className="w-[19px] h-[19px]"
+                        className={`w-[18px] h-[18px] shrink-0 ${
+                          isActive ? "text-[#1A73E8]" : "text-[#4B5563]"
+                        }`}
                       />
-                      <span>{link.label}</span>
-                    </button>
+                      <span className="truncate">{link.label}</span>
+                    </>
+                  );
+                  return (
+                    <NavLink
+                      key={link.path}
+                      to={link.path}
+                      end={link.end ?? false}
+                      onClick={() => setSidebarOpen(false)}
+                      className={({ isActive }) => navClass(isActive || link.active)}
+                    >
+                      {({ isActive }) => renderContent(isActive || link.active)}
+                    </NavLink>
                   );
                 })}
               </div>
@@ -146,134 +177,197 @@ export function AppShell({
           </nav>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 shrink-0">
-          <div className="px-3 py-3 rounded-2xl bg-white/65 backdrop-blur-md border border-white/80 shadow-2xs">
-            <div className="flex items-center gap-2 text-[13px] font-medium text-[#0B0F19]/85 mb-2">
-              <HardDrive className="w-4 h-4 text-[#0B0F19]/65 shrink-0" />
-              <span className="truncate">
-                {storage
-                  ? `${formatStorageGb(storage.used_bytes)} / ${formatStorageGb(storage.total_bytes)}`
-                  : "Loading storage..."}
-              </span>
-            </div>
-            <div className="w-full h-2 bg-gray-200/80 rounded-full overflow-hidden">
+        {/* Bottom Storage Meter */}
+        <div className="p-4 space-y-3 shrink-0">
+          {!isStandalone && (
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                promptInstall();
+              }}
+              className="w-full flex items-center gap-2.5 px-4 py-2 rounded-full text-[13.5px] font-semibold text-[#1A73E8] bg-[#E8F0FE]/70 hover:bg-[#E8F0FE] transition-colors cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Install App</span>
+            </button>
+          )}
+
+          <div className="px-2 pt-2 border-t border-gray-200/80">
+            <div className="text-[13px] font-semibold text-[#1F2937] mb-2">Storage</div>
+            <div className="w-full h-1.5 bg-[#E2E8F0] rounded-full overflow-hidden">
               <div
-                style={{ width: `${storagePct}%`, background: theme.accentGradient }}
-                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${storagePct}%` }}
+                className="h-full bg-[#1A73E8] rounded-full transition-all duration-500"
               />
             </div>
-            <div className="text-[11.5px] text-gray-500 mt-1.5 font-medium">
-              {storage ? `${storagePct}% used · ${formatStorageGb(storage.free_bytes)} free` : "—"}
+            <div className="text-[12px] text-gray-500 mt-1.5">
+              {storage
+                ? `${formatStorageGb(storage.used_bytes)} of ${formatStorageGb(storage.total_bytes)} used`
+                : "Loading storage..."}
             </div>
-          </div>
-
-          <div className="border-t border-gray-200/70 pt-3 space-y-1">
-            {!isStandalone && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSidebarOpen(false);
-                  promptInstall();
-                }}
-                style={{ color: theme.accent }}
-                className="w-full flex items-center gap-3.5 px-3 py-2 rounded-xl text-[14px] font-semibold hover:bg-white/65 transition-colors cursor-pointer"
-              >
-                <Download className="w-[18px] h-[18px]" />
-                <span>Install App</span>
-              </button>
-            )}
-            {showSettingsFooter ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectNav("Settings");
-                  setSidebarOpen(false);
-                }}
-                style={
-                  activeNav === "Settings"
-                    ? { backgroundColor: theme.accentSoft, color: theme.accent }
-                    : undefined
-                }
-                className={`w-full flex items-center gap-3.5 px-3 py-2.5 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
-                  activeNav === "Settings"
-                    ? "font-semibold"
-                    : "text-[#0B0F19]/80 hover:bg-white/65"
-                }`}
-              >
-                <Settings
-                  style={activeNav === "Settings" ? { color: theme.accent } : undefined}
-                  className={`w-[18px] h-[18px] ${
-                    activeNav === "Settings" ? "" : "text-[#0B0F19]/65"
-                  }`}
-                />
-                <span>Settings</span>
-              </button>
-            ) : (
-              adminFooter
-            )}
           </div>
         </div>
       </aside>
 
-      {/* ==================== MAIN CONTENT ==================== */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <div
-          style={{ backgroundColor: theme.headerBg, borderColor: theme.borderSubtle }}
-          className="sticky top-0 z-20 backdrop-blur-md border-b"
-        >
-          <header className="h-16 sm:h-20 px-3.5 sm:px-8 flex items-center justify-between gap-2.5 sm:gap-4">
-            <div className="flex items-center gap-2.5 flex-1 min-w-0 max-w-xl">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-white/85 border border-gray-200/70 text-[#0B0F19] hover:bg-white transition-colors shrink-0 cursor-pointer"
-                aria-label="Open menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
+      {/* ==================== RIGHT WORKSPACE ==================== */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full">
+        {/* Top Bar */}
+        <header className="h-16 px-3 sm:px-6 flex items-center gap-1.5 sm:gap-3 shrink-0">
+          {/* Left cluster: menu / brand / current path — one aligned row.
+              The menu button keeps the same 40px box as the other header
+              icons so everything shares one center line. */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden w-10 h-10 inline-flex items-center justify-center rounded-full shrink-0 text-gray-700 hover:bg-gray-200/60 cursor-pointer"
+              aria-label="Open menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={onBrandClick}
+              className="lg:hidden h-10 flex items-center gap-2 min-w-0 px-1 cursor-pointer"
+            >
+              <CloudLogo className="w-7 h-6 shrink-0" />
+              <span className="font-semibold text-[18px] tracking-tight text-[#111827] truncate">
+                PocketNode
+              </span>
+            </button>
+          </div>
 
-              <div className="relative flex-1 min-w-0">
-                <Search className="w-[17px] h-[17px] text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => onSearchChange(e.target.value)}
-                  placeholder={searchPlaceholder}
-                  style={{ backgroundColor: theme.searchBg }}
-                  className="w-full min-w-0 h-10 sm:h-11 pl-10 pr-8 focus:bg-white/95 border border-white/80 focus:border-gray-300 rounded-xl text-[13.5px] sm:text-[14px] text-[#0B0F19] placeholder-gray-500 outline-none transition-all backdrop-blur-sm"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => onSearchChange("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#0B0F19] cursor-pointer"
-                    aria-label="Clear search"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
+          {/* Desktop Search Pill */}
+          <div className="hidden sm:flex flex-1 min-w-0 max-w-xl items-center">
+            <div className="relative w-full">
+              <Search className="w-[17px] h-[17px] text-gray-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange?.(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full h-11 pl-11 pr-9 bg-[#EDF2FA] focus:bg-white border border-transparent focus:border-gray-200 focus:shadow-sm rounded-xl text-[14px] text-gray-900 placeholder-gray-500 outline-none transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange?.("")}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
+          </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-5 shrink-0">
-              <ModeSwitcher current={mode} theme={theme} />
+          {/* Top-Right Icons (Search, ?, Avatar) — Settings lives inside the avatar menu */}
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              className="sm:hidden w-10 h-10 inline-flex items-center justify-center rounded-full shrink-0 text-gray-600 hover:bg-gray-200/60 cursor-pointer"
+              aria-label="Search"
+            >
+              <Search className="w-5 h-5" />
+            </button>
 
-              <div className="hidden md:flex items-center gap-2 text-[13.5px] font-medium text-[#0B0F19]/80">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
-                <span>Online</span>
-              </div>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(true)}
+              className="hidden sm:inline-flex w-10 h-10 items-center justify-center rounded-full shrink-0 text-gray-600 hover:bg-gray-200/60 cursor-pointer transition-colors"
+              title="Help"
+              aria-label="Help"
+            >
+              <HelpCircle className="w-5 h-5" />
+            </button>
 
-              <div className="h-6 w-px bg-gray-200/80 hidden sm:block" />
+            <ProfileDropdown serverInfo={serverInfo} theme={theme} />
+          </div>
+        </header>
 
-              <ProfileDropdown serverInfo={serverInfo} theme={theme} />
+        {/* Mobile Expandable Search Row */}
+        {mobileSearchOpen && (
+          <div className="sm:hidden px-3.5 pb-2.5 shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange?.(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full h-10 pl-10 pr-8 bg-white border border-gray-200 rounded-xl text-[13.5px] text-gray-900 placeholder-gray-500 outline-none focus:border-[#1A73E8]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange?.("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
-          </header>
+          </div>
+        )}
+
+        {/* Main White Rounded Surface */}
+        <div className="flex-1 min-h-0 px-0 sm:px-4 sm:pb-4 lg:pr-6 flex flex-col">
+          <div id="pn-scroll-container" className="flex-1 min-h-0 bg-white sm:rounded-2xl border-t sm:border border-gray-200/80 shadow-xs overflow-y-auto overscroll-y-contain">
+            <main ref={mainRef} className="px-4 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-8 max-w-[1400px] w-full mx-auto">
+              {children}
+            </main>
+          </div>
         </div>
 
-        <main className={`flex-1 px-3.5 sm:px-6 lg:px-8 pt-3.5 sm:pt-5 max-w-[1400px] w-full ${bottomReserveClass}`}>
-          {children}
-        </main>
+        {bottomBar}
       </div>
+
+      {/* Help Modal */}
+      {helpOpen && (
+        <div
+          onClick={() => setHelpOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-md w-full p-6"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2.5">
+                <CloudLogo className="w-7 h-6" />
+                <h3 className="text-[17px] font-bold text-gray-900">PocketNode Help</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                className="p-1.5 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <ul className="space-y-2.5 text-[13.5px] text-gray-600 leading-relaxed list-disc pl-5">
+              <li>Upload files with the Upload button, or drag files into My Files.</li>
+              <li>
+                File actions (download, star, move, rename, delete) are in the three-dot menu
+                on each file. On mobile, long-press a file instead.
+              </li>
+              <li>Deleted files are removed permanently. There is no trash or restore.</li>
+            </ul>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setHelpOpen(false)}
+                className="px-4 h-9 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white text-[13.5px] font-medium cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

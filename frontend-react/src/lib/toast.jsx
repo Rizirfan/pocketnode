@@ -19,7 +19,7 @@ export function ToastProvider({ children }) {
       ? "bg-red-500"
       : toast.type === "success"
       ? "bg-[#16A34A]"
-      : "bg-[#0066FF]";
+      : "bg-[#1A73E8]";
 
   return (
     <ToastContext.Provider value={{ showToast }}>

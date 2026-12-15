@@ -66,6 +66,32 @@ CREATE TABLE IF NOT EXISTS progress (
     PRIMARY KEY (username, path)
 );
 CREATE INDEX IF NOT EXISTS idx_progress_recent ON progress(username, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS trash_items (
+    id TEXT PRIMARY KEY,
+    trash_name TEXT NOT NULL UNIQUE,
+    original_path TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_dir INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'file',
+    size INTEGER NOT NULL DEFAULT 0,
+    deleted_by TEXT NOT NULL DEFAULT '',
+    deleted_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_trash_deleted_at ON trash_items(deleted_at DESC);
+
+CREATE TABLE IF NOT EXISTS shared_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL,
+    is_dir INTEGER NOT NULL DEFAULT 0,
+    owner TEXT NOT NULL DEFAULT '',
+    shared_with TEXT NOT NULL DEFAULT '*',
+    permission TEXT NOT NULL DEFAULT 'view',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(path, shared_with)
+);
+CREATE INDEX IF NOT EXISTS idx_shared_with ON shared_items(shared_with, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shared_owner ON shared_items(owner, created_at DESC);
 """
 
 
@@ -145,7 +171,7 @@ class MediaDB:
         prefix_end = len(rel) + 1
         prefix = rel + "/"
         with self._lock:
-            for table in ("album_items", "favorites", "progress", "assets"):
+            for table in ("album_items", "favorites", "progress", "assets", "shared_items"):
                 self._conn.execute(
                     f"DELETE FROM {table} WHERE path = ? OR substr(path, 1, ?) = ?",
                     (rel, prefix_end, prefix),
@@ -161,7 +187,7 @@ class MediaDB:
         prefix_end = len(old) + 1
         prefix = old + "/"
         with self._lock:
-            for table in ("assets", "album_items", "favorites", "progress"):
+            for table in ("assets", "album_items", "favorites", "progress", "shared_items"):
                 self._conn.execute(
                     f"UPDATE OR IGNORE {table} SET path = ? || substr(path, ?) "
                     f"WHERE path = ? OR substr(path, 1, ?) = ?",
@@ -366,6 +392,172 @@ class MediaDB:
                 "SELECT COUNT(*) AS n FROM favorites WHERE username = ?", (username,)
             ).fetchone()
         return int(row["n"] or 0)
+
+    def list_favorite_paths(self, username: str) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT path FROM favorites WHERE username = ? ORDER BY created_at DESC",
+                (username,),
+            ).fetchall()
+        return [str(r["path"]) for r in rows]
+
+    # ----------------------------------------------------------------- trash
+
+    def add_trash_item(
+        self,
+        *,
+        item_id: str,
+        trash_name: str,
+        original_path: str,
+        name: str,
+        is_dir: bool,
+        kind: str,
+        size: int,
+        deleted_by: str,
+    ) -> dict:
+        now = _now()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO trash_items
+                    (id, trash_name, original_path, name, is_dir, kind, size, deleted_by, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item_id,
+                    trash_name,
+                    original_path,
+                    name,
+                    1 if is_dir else 0,
+                    kind,
+                    int(size or 0),
+                    deleted_by or "",
+                    now,
+                ),
+            )
+            self._conn.commit()
+        return {
+            "id": item_id,
+            "trash_name": trash_name,
+            "original_path": original_path,
+            "name": name,
+            "is_dir": bool(is_dir),
+            "kind": kind,
+            "size": int(size or 0),
+            "deleted_by": deleted_by or "",
+            "deleted_at": now,
+        }
+
+    def list_trash(self, username: str | None = None, *, is_admin: bool = False) -> list[dict]:
+        with self._lock:
+            if is_admin or not username:
+                rows = self._conn.execute(
+                    "SELECT * FROM trash_items ORDER BY deleted_at DESC"
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM trash_items WHERE deleted_by = ? OR deleted_by = '' ORDER BY deleted_at DESC",
+                    (username,),
+                ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_trash_item(self, item_id: str) -> dict | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM trash_items WHERE id = ?", (item_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def remove_trash_item(self, item_id: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM trash_items WHERE id = ?", (item_id,))
+            self._conn.commit()
+        return cur.rowcount > 0
+
+    # ---------------------------------------------------------------- shared
+
+    def set_share(
+        self,
+        *,
+        path: str,
+        is_dir: bool,
+        owner: str,
+        shared_with: str = "*",
+        permission: str = "view",
+    ) -> dict:
+        clean_path = (path or "").strip("/")
+        target = (shared_with or "*").strip() or "*"
+        perm = "edit" if permission == "edit" else "view"
+        now = _now()
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO shared_items (path, is_dir, owner, shared_with, permission, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(path, shared_with) DO UPDATE SET
+                    is_dir=excluded.is_dir,
+                    owner=excluded.owner,
+                    permission=excluded.permission,
+                    created_at=excluded.created_at
+                """,
+                (clean_path, 1 if is_dir else 0, owner, target, perm, now),
+            )
+            self._conn.commit()
+            row = self._conn.execute(
+                "SELECT * FROM shared_items WHERE path = ? AND shared_with = ?",
+                (clean_path, target),
+            ).fetchone()
+        return dict(row)
+
+    def remove_share(self, path: str, shared_with: str | None = None) -> int:
+        clean_path = (path or "").strip("/")
+        with self._lock:
+            if shared_with:
+                cur = self._conn.execute(
+                    "DELETE FROM shared_items WHERE path = ? AND shared_with = ?",
+                    (clean_path, shared_with),
+                )
+            else:
+                cur = self._conn.execute(
+                    "DELETE FROM shared_items WHERE path = ?", (clean_path,)
+                )
+            self._conn.commit()
+        return cur.rowcount
+
+    def list_shared_with_user(self, username: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM shared_items
+                WHERE (shared_with = '*' OR lower(shared_with) = lower(?))
+                  AND lower(owner) != lower(?)
+                ORDER BY created_at DESC
+                """,
+                (username, username),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_shared_by_owner(self, owner: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM shared_items WHERE lower(owner) = lower(?) ORDER BY created_at DESC",
+                (owner,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_shares_for_path(self, path: str) -> list[dict]:
+        clean_path = (path or "").strip("/")
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM shared_items WHERE path = ? ORDER BY created_at DESC",
+                (clean_path,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_all_shared_paths(self) -> set[str]:
+        with self._lock:
+            rows = self._conn.execute("SELECT DISTINCT path FROM shared_items").fetchall()
+        return {str(r["path"]) for r in rows}
 
     # ------------------------------------------------------------- progress
 

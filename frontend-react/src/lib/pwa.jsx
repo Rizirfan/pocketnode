@@ -77,11 +77,11 @@ export function PwaProvider({ children }) {
       {guideOpen && (
         <div
           onClick={() => setGuideOpen(false)}
-          className="fixed inset-0 z-50 bg-[#0B0F19]/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#111827]/45 flex items-end sm:items-center justify-center p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white/95 backdrop-blur-xl border border-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+            className="bg-white border border-gray-200 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -91,7 +91,7 @@ export function PwaProvider({ children }) {
                   className="w-11 h-11 rounded-2xl shadow-xs shrink-0"
                 />
                 <div>
-                  <h3 className="text-[16.5px] font-bold text-[#0B0F19]">Install PocketNode</h3>
+                  <h3 className="text-[16.5px] font-bold text-[#111827]">Install PocketNode</h3>
                   <p className="text-[12.5px] text-gray-500">Add as a standalone app on your device</p>
                 </div>
               </div>
@@ -107,8 +107,8 @@ export function PwaProvider({ children }) {
 
             {isIos ? (
               <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-4 space-y-2 text-[13px] text-slate-700">
-                <div className="font-semibold text-[#0B0F19] flex items-center gap-2">
-                  <Share className="w-4 h-4 text-[#0066FF]" />
+                <div className="font-semibold text-[#111827] flex items-center gap-2">
+                  <Share className="w-4 h-4 text-[#1A73E8]" />
                   <span>iPhone / iPad (Safari)</span>
                 </div>
                 <p>1. Tap the <strong>Share</strong> button in Safari&apos;s toolbar.</p>
@@ -116,11 +116,11 @@ export function PwaProvider({ children }) {
               </div>
             ) : (
               <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-4 space-y-2 text-[13px] text-slate-700">
-                <div className="font-semibold text-[#0B0F19] flex items-center gap-2">
-                  <Smartphone className="w-4 h-4 text-[#0066FF]" />
+                <div className="font-semibold text-[#111827] flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-[#1A73E8]" />
                   <span>Android / Desktop Browser</span>
                 </div>
-                <p>1. Open your browser menu (<strong>⋮</strong>) or address-bar install icon.</p>
+                <p>1. Open your browser menu or the address-bar install icon.</p>
                 <p>2. Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</p>
                 {!isSecure && (
                   <p className="text-[12px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
@@ -133,9 +133,9 @@ export function PwaProvider({ children }) {
             <button
               type="button"
               onClick={() => setGuideOpen(false)}
-              className="w-full h-11 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] text-white text-[14px] font-semibold cursor-pointer"
+              className="w-full h-11 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white text-[14px] font-semibold cursor-pointer"
             >
-              Got it
+              Close
             </button>
           </div>
         </div>

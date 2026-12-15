@@ -53,13 +53,22 @@ services:
         source: /login
         destination: /index.html
       - type: rewrite
+        source: /register
+        destination: /index.html
+      - type: rewrite
         source: /admin-login
         destination: /index.html
       - type: rewrite
         source: /vault
         destination: /index.html
       - type: rewrite
+        source: /vault/*
+        destination: /index.html
+      - type: rewrite
         source: /drive
+        destination: /index.html
+      - type: rewrite
+        source: /drive/*
         destination: /index.html
       - type: rewrite
         source: /music

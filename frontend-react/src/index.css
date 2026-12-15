@@ -1,28 +1,116 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Combined type: SF on Apple devices, Segoe/Roboto elsewhere. No webfont,
+     so type always matches the platform (Apple) while staying familiar
+     everywhere (Google/Android/Windows). */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+
+  /* One accent system: Google blue in light, Apple system blue in dark
+     (dark tokens live in DARK_THEME / the .dark overrides below). */
+  --color-accent: #1a73e8;
+  --color-accent-hover: #1557b0;
+  --color-accent-pressed: #174ea6;
+  --color-accent-soft: #e8f0fe;
+  --color-ink: #111827;
+  --color-ink-2: #374151;
+  --color-muted: #6b7280;
+  --color-faint: #9ca3af;
+  --color-canvas: #f8fafd;
+  --color-surface: #ffffff;
+  --color-surface-2: #edf2fa;
+  --color-hairline: #e5e7eb;
+  --color-separator: rgba(60, 60, 67, 0.12);
+
+  /* Oval corner scale (Apple-like): controls at rounded-lg/xl become
+     near-pill ovals, cards/surfaces get large continuous corners.
+     Genuinely circular elements keep rounded-full. Squircle rendering
+     is enabled below where the browser supports it. */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-2xl: 28px;
+  --radius-3xl: 32px;
+
+  /* Soft neutral elevation (Apple-like), used instead of hard shadows. */
+  --shadow-2xs: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-xs: 0 1px 3px rgba(17, 24, 39, 0.06), 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-sm: 0 2px 6px rgba(17, 24, 39, 0.06), 0 1px 2px rgba(17, 24, 39, 0.05);
+  --shadow-md: 0 6px 16px rgba(17, 24, 39, 0.08), 0 2px 4px rgba(17, 24, 39, 0.05);
+  --shadow-lg: 0 12px 32px rgba(17, 24, 39, 0.12), 0 4px 8px rgba(17, 24, 39, 0.06);
+  --shadow-xl: 0 20px 48px rgba(17, 24, 39, 0.16), 0 8px 16px rgba(17, 24, 39, 0.08);
+}
+
+/* Apple continuous corners where supported (Chromium), standard radii elsewhere. */
+@supports (corner-shape: squircle) {
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+}
+
+/* Exception: the mobile nav active pill keeps truly circular ends. */
+.pn-active-pill {
+  corner-shape: round;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-hover);
+  }
+  /* Visible keyboard focus everywhere interactive elements live. */
+  button:focus-visible,
+  a:focus-visible,
+  [role="checkbox"]:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  /* Scrollbars hidden everywhere (content still scrolls normally). */
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Segmented control (Appearance setting), light treatment.
+   The dark variant is defined with the dark overrides below. */
+.pn-seg-active {
+  background-color: #ffffff;
+  color: #111827;
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.12), 0 1px 2px rgba(17, 24, 39, 0.06);
 }
 
 /* Safe area support for modern mobile gesture bars */
 .pb-safe {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
-}
-
-/* Custom subtle scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -33,64 +121,214 @@
   scrollbar-width: none;
 }
 
-/* Minimal range slider for Music Player */
-input[type="range"].cloud-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  background: transparent;
-  cursor: pointer;
+/* ------------------------------------------------------------------ */
+/* Dark mode (iOS-style). `.dark` is toggled on <html> by ThemeProvider */
+/* (and pre-paint by the inline script in index.html). Components use  */
+/* hardcoded light utilities, so surfaces/text/borders are remapped    */
+/* centrally here to the Apple dark palette.                            */
+/* ------------------------------------------------------------------ */
+.dark {
+  color-scheme: dark;
 }
-input[type="range"].cloud-slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 9999px;
+.dark body {
+  background-color: #000000 !important;
+  color: #f5f5f7 !important;
 }
-input[type="range"].cloud-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: #0f172a;
-  margin-top: -3.5px;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-  transition: transform 0.15s ease, background-color 0.15s ease;
+/* Surfaces */
+.dark .bg-white {
+  background-color: #1c1c1e !important;
 }
-input[type="range"].cloud-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.2);
-  background: #7c3aed;
+.dark .bg-white\/95 {
+  background-color: rgba(28, 28, 30, 0.97) !important;
 }
-input[type="range"].cloud-slider::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border: none;
-  border-radius: 50%;
-  background: #0f172a;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+.dark .bg-white\/90 {
+  background-color: rgba(28, 28, 30, 0.92) !important;
+}
+.dark .bg-white\/85 {
+  background-color: rgba(28, 28, 30, 0.88) !important;
+}
+.dark .bg-white\/80 {
+  background-color: rgba(28, 28, 30, 0.82) !important;
+}
+.dark .bg-white\/70 {
+  background-color: rgba(28, 28, 30, 0.72) !important;
+}
+.dark .focus\:bg-white:focus {
+  background-color: #1c1c1e !important;
+}
+.dark .bg-\[\#F8FAFD\],
+.dark .bg-\[\#F8FAFC\] {
+  background-color: #1c1c1e !important;
+}
+.dark .bg-\[\#F5F7FA\] {
+  background-color: #2c2c2e !important;
+}
+.dark .bg-gray-50,
+.dark .bg-gray-50\/70 {
+  background-color: #242426 !important;
+}
+.dark .hover\:bg-gray-50:hover,
+.dark .hover\:bg-gray-100:hover,
+.dark .active\:bg-gray-100:active {
+  background-color: #2c2c2e !important;
+}
+.dark .bg-gray-100,
+.dark .bg-slate-100 {
+  background-color: #2c2c2e !important;
+}
+.dark .bg-gray-200,
+.dark .bg-gray-200\/90,
+.dark .bg-gray-200\/80,
+.dark .bg-\[\#E2E8F0\] {
+  background-color: #38383a !important;
+}
+.dark .bg-\[\#EDF2FA\],
+.dark .bg-\[\#E8F0FE\],
+.dark .bg-\[\#E8F0FE\]\/70,
+.dark .bg-\[\#E8F0FE\]\/60,
+.dark .bg-\[\#E8F0FE\]\/30,
+.dark .bg-\[\#F0F6FF\],
+.dark .bg-\[\#F3F6FC\],
+.dark .bg-blue-50\/70,
+.dark .bg-blue-50 {
+  background-color: rgba(10, 132, 255, 0.16) !important;
+}
+.dark .hover\:bg-\[\#EDF2FA\]:hover,
+.dark .hover\:bg-\[\#E8F0FE\]:hover {
+  background-color: rgba(10, 132, 255, 0.22) !important;
+}
+.dark .bg-red-50 {
+  background-color: rgba(255, 69, 58, 0.14) !important;
+}
+.dark .hover\:bg-red-50:hover {
+  background-color: rgba(255, 69, 58, 0.22) !important;
+}
+.dark .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
 }
 
-/* Equalizer animation for active playing track */
-@keyframes eqPulse {
-  0%, 100% {
-    height: 4px;
-  }
-  50% {
-    height: 14px;
-  }
+/* Text */
+.dark .text-gray-900,
+.dark .text-\[\#111827\],
+.dark .text-\[\#111827\],
+.dark .text-\[\#1F2937\] {
+  color: #f5f5f7 !important;
 }
-.eq-bar-1 {
-  animation: eqPulse 0.7s ease-in-out infinite;
+.dark .text-gray-800 {
+  color: #e5e5ea !important;
 }
-.eq-bar-2 {
-  animation: eqPulse 0.5s ease-in-out infinite 0.15s;
+.dark .text-gray-700,
+.dark .text-\[\#374151\] {
+  color: #d1d1d6 !important;
 }
-.eq-bar-3 {
-  animation: eqPulse 0.8s ease-in-out infinite 0.3s;
+.dark .text-gray-600 {
+  color: #c7c7cc !important;
+}
+.dark .text-gray-500 {
+  color: #aeaeb2 !important;
+}
+.dark .text-\[\#4B5563\] {
+  color: #aeaeb2 !important;
+}
+.dark .text-gray-400 {
+  color: #98989f !important;
+}
+.dark .text-\[\#1A73E8\] {
+  color: #5ea2f5 !important;
+}
+.dark .text-\[\#1A73E8\] {
+  color: #5ea2f5 !important;
+}
+.dark .text-red-600 {
+  color: #ff8a80 !important;
+}
+.dark .placeholder-gray-500::placeholder {
+  color: #98989f !important;
+}
+.dark .hover\:text-gray-900:hover,
+.dark .hover\:text-gray-800:hover {
+  color: #ffffff !important;
+}
+.dark .hover\:text-gray-700:hover {
+  color: #f5f5f7 !important;
 }
 
-/* Card hover zoom */
-.art-card-img {
-  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+/* Borders & dividers */
+.dark .border-gray-100,
+.dark .border-gray-200,
+.dark .border-gray-200\/70,
+.dark .border-gray-200\/80,
+.dark .border-blue-100\/80,
+.dark .border-white\/90 {
+  border-color: #38383a !important;
 }
-.art-card:hover .art-card-img {
-  transform: scale(1.04);
+.dark .border-gray-300 {
+  border-color: #48484a !important;
+}
+.dark .divide-gray-100 > * {
+  border-color: #38383a !important;
+}
+.dark .divide-gray-200\/80 > * {
+  border-color: #38383a !important;
+}
+
+/* Form controls inherit the dark text (surfaces handled above) */
+.dark input,
+.dark select,
+.dark textarea {
+  color: #f5f5f7;
+}
+.dark select option {
+  background-color: #1c1c1e;
+  color: #f5f5f7;
+}
+
+/* Segmented control active segment (Appearance setting) */
+.dark .pn-seg-active {
+  background-color: #3a3a3c !important;
+  color: #ffffff !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+/* ---- Minimal navigation animation ---- */
+/* Page transition: gentle fade + 6px rise on route change (class is
+   toggled by AppShell's effect; no remount, so state/scroll survive). */
+@keyframes pn-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.pn-page-in {
+  animation: pn-page-in 0.22s ease-out both;
+}
+
+/* Active tab pill: soft pop when a tab becomes active. */
+@keyframes pn-pill-in {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.55;
+  }
+  60% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.pn-pill-active {
+  animation: pn-pill-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pn-page-in,
+  .pn-pill-active {
+    animation: none;
+  }
 }

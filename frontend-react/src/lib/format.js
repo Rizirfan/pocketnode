@@ -17,7 +17,7 @@ export function formatStorageGb(bytes) {
 }
 
 export function formatRelativeTime(epochSeconds) {
-  if (!epochSeconds) return "—";
+  if (!epochSeconds) return "-";
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(epochSeconds));
   if (diff < 60) return "Just now";
   if (diff < 3600) {
@@ -50,13 +50,6 @@ export function formatUptime(seconds) {
   if (d > 0) return `${d}d ${h}h ${m}m`;
   if (h > 0) return `${h}h ${m}m`;
   return `${m}m`;
-}
-
-export function getGreeting() {
-  const hr = new Date().getHours();
-  if (hr < 12) return "Good Morning";
-  if (hr < 17) return "Good Afternoon";
-  return "Good Evening";
 }
 
 const ART_KEYS = [

@@ -121,7 +121,6 @@ const DEFAULT_POLICY = {
   read: true,
   write: true,
   update: true,
-  music_read_only: true,
 };
 
 const AuthContext = createContext(null);

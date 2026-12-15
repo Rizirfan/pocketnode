@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocketnode-pwa-v1";
+const CACHE_NAME = "pocketnode-pwa-v2";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

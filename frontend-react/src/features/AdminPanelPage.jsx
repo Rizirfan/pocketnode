@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   BookOpen,
@@ -14,9 +14,8 @@ import {
   Home,
   Lock,
   Menu,
-  Music,
   Pencil,
-  RefreshCw,
+  Plus,
   Search,
   Server,
   Settings,
@@ -29,36 +28,91 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { CloudLogo } from "@/components/BrandLogo";
 import { FileTypeIcon } from "@/components/FileIcons";
+import { MobileTabBar } from "@/components/MobileTabBar";
 import { apiFetch, apiJson, useAuth } from "@/lib/auth";
 import { formatBytes, formatRelativeTime, formatStorageGb, formatUptime } from "@/lib/format";
-import { APP_THEMES } from "@/lib/theme";
+import { themeForMode, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 
 const ADMIN_NAV = [
-  { id: "Dashboard", label: "Dashboard", icon: Home },
-  { id: "Users", label: "Users", icon: Users },
-  { id: "Music & Library", label: "Music & Library", icon: Music },
-  { id: "Storage", label: "Storage", icon: HardDrive },
-  { id: "Settings", label: "Settings", icon: Settings },
+  { id: "Dashboard", label: "Dashboard", icon: Home, path: "/admin/dashboard" },
+  { id: "Users", label: "Users", icon: Users, path: "/admin/users" },
+  { id: "Storage", label: "Storage", icon: HardDrive, path: "/admin/storage" },
+  { id: "Settings", label: "Settings", icon: Settings, path: "/admin/settings" },
 ];
+
+const SECTION_BY_PATH = {
+  dashboard: "Dashboard",
+  users: "Users",
+  storage: "Storage",
+  settings: "Settings",
+};
 
 export function AdminPanelPage() {
   const { user, isAdmin, loading: authLoading, refresh: refreshAuth } = useAuth();
   const { showToast } = useToast();
+  const { resolved: resolvedTheme } = useTheme();
   const navigate = useNavigate();
   const uploadRef = useRef(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeNav, setActiveNav] = useState("Dashboard");
-  const [searchQuery, setSearchQuery] = useState("");
+  // Navigation is URL-driven: /admin/<section>, FS browser in ?scope=&dir=
+  // params, so browser back/forward, refresh and deep links all work.
+  const location = useLocation();
+  const activeNav =
+    SECTION_BY_PATH[location.pathname.replace(/^\/admin\/?/, "").split("/")[0]] || null;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchQuery = searchParams.get("q") || "";
+  const setSearchQuery = useCallback(
+    (value) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (value) next.set("q", value);
+          else next.delete("q");
+          return next;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+  const handleSelectNav = useCallback(
+    (name) => {
+      const item = ADMIN_NAV.find((i) => i.id === name);
+      navigate(item?.path || "/admin/dashboard");
+    },
+    [navigate]
+  );
   const [loading, setLoading] = useState(true);
 
   const [overview, setOverview] = useState(null);
   const [library, setLibrary] = useState(null);
 
-  // Admin FS browser state
-  const [fsScope, setFsScope] = useState("media");
-  const [fsDir, setFsDir] = useState("");
+  // Admin FS browser state (in the URL: ?scope=media|mobile&dir=<path>)
+  const fsScope = searchParams.get("scope") === "mobile" ? "mobile" : "media";
+  const fsDir = searchParams.get("dir") || "";
+  const updateFsParams = useCallback(
+    (updates, { replace = false } = {}) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [key, value] of Object.entries(updates)) {
+            if (value) next.set(key, value);
+            else next.delete(key);
+          }
+          return next;
+        },
+        { replace }
+      );
+    },
+    [setSearchParams]
+  );
+  const setFsScope = useCallback(
+    (scope) => updateFsParams({ scope: scope === "mobile" ? "mobile" : "", dir: "" }),
+    [updateFsParams]
+  );
+  const setFsDir = useCallback((dir) => updateFsParams({ dir }), [updateFsParams]);
   const [fsFolders, setFsFolders] = useState([]);
   const [fsFiles, setFsFiles] = useState([]);
   const [fsLoading, setFsLoading] = useState(false);
@@ -68,7 +122,7 @@ export function AdminPanelPage() {
 
   useEffect(() => {
     if (!authLoading && !isAdmin) {
-      navigate("/vault", { replace: true });
+      navigate("/vault/home", { replace: true });
     }
   }, [authLoading, isAdmin, navigate]);
 
@@ -271,8 +325,8 @@ export function AdminPanelPage() {
   const donutCircumference = 2 * Math.PI * 48; // ~301.59
   const donutOffset = donutCircumference * (1 - storagePct / 100);
 
-  const musicCount = counts.audio || 0;
-  const otherFilesCount = (counts.image || 0) + (counts.video || 0) + (counts.file || 0);
+  const otherFilesCount =
+    (counts.image || 0) + (counts.video || 0) + (counts.audio || 0) + (counts.file || 0);
   const totalUsersCount = (overview?.users?.length || 0) + 1; // + primary .env admin
 
   const filteredFsItems = useMemo(() => {
@@ -291,19 +345,24 @@ export function AdminPanelPage() {
     }));
   }, [fsDir]);
 
+  // Unknown /admin/<section> -> canonical dashboard.
+  if (!activeNav) {
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
   return (
+    <>
     <AppShell
-      theme={APP_THEMES.admin}
+      theme={themeForMode(resolvedTheme, "admin")}
       mode="admin"
       subtitle="Admin Panel"
       logo={<CloudLogo className="w-9 h-9" />}
-      onBrandClick={() => setActiveNav("Dashboard")}
+      onBrandClick={() => handleSelectNav("Dashboard")}
       navItems={ADMIN_NAV}
       activeNav={activeNav}
-      onSelectNav={setActiveNav}
+      onSelectNav={handleSelectNav}
       secondaryLinks={[
-        { label: "Cloud Drive", path: "/vault", icon: Folder, accentColor: APP_THEMES.cloud.accent },
-        { label: "Music Player", path: "/music", icon: Music, accentColor: APP_THEMES.music.accent },
+        { label: "Cloud Drive", path: "/vault/home", icon: Folder, accentColor: themeForMode(resolvedTheme, "cloud").accent },
       ]}
       storage={storage}
       showSettingsFooter={false}
@@ -314,7 +373,7 @@ export function AdminPanelPage() {
             <span>Server Online</span>
           </div>
           <div className="text-[11.5px] text-gray-500 pl-4 mt-0.5">
-            Uptime: {server ? formatUptime(server.uptime_seconds) : "—"}
+            Uptime: {server ? formatUptime(server.uptime_seconds) : "-"}
           </div>
         </div>
       }
@@ -324,27 +383,41 @@ export function AdminPanelPage() {
       sidebarOpen={sidebarOpen}
       setSidebarOpen={setSidebarOpen}
       serverInfo={server}
+      bottomBar={
+        <MobileTabBar
+          ariaLabel="Admin Mobile Navigation"
+          items={ADMIN_NAV.map((item) => ({
+            ...item,
+            label: item.id === "Dashboard" ? "Home" : item.label,
+          }))}
+        />
+      }
     >
+          {/* Hidden upload input: mounted on every admin page so the +
+              button works everywhere, not only on Storage. */}
+          <input
+            ref={uploadRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={handleFsUpload}
+          />
+
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
             <div>
               <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-gray-900">
                 {activeNav}
               </h1>
-              <p className="text-[14.5px] text-gray-500 mt-0.5">
-                {activeNav === "Dashboard"
-                  ? "Your PocketNode server overview"
-                  : `Manage PocketNode ${activeNav.toLowerCase()}`}
-              </p>
             </div>
 
-            <div className="bg-white/75 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl px-4 py-2.5 self-start sm:self-auto">
+            <div className="bg-white border border-gray-200 shadow-xs rounded-2xl px-4 py-2.5 self-start sm:self-auto">
               <div className="flex items-center gap-2 text-[14px] font-semibold text-gray-900">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
                 <span>Online</span>
               </div>
               <div className="text-[12px] text-gray-500 mt-0.5">
                 {server
-                  ? `${server.system} · ${server.hostname} (${server.arch})`
+                  ? `${server.system}, ${server.hostname} (${server.arch})`
                   : "PocketNode Host"}
               </div>
             </div>
@@ -356,10 +429,10 @@ export function AdminPanelPage() {
             </div>
           ) : activeNav === "Dashboard" ? (
             <>
-              {/* Row 1: 4 Metric Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-6">
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+              {/* Row 1: Metric Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 mb-6">
+                <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
+                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#1A73E8] shrink-0">
                     <Users className="w-6 h-6" />
                   </div>
                   <div>
@@ -370,20 +443,8 @@ export function AdminPanelPage() {
                   </div>
                 </div>
 
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                    <Music className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="text-[26px] font-bold text-gray-900 leading-none">
-                      {musicCount}
-                    </div>
-                    <div className="text-[13px] font-medium text-gray-500 mt-1.5">Music Files</div>
-                  </div>
-                </div>
-
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
-                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+                <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 flex items-center gap-4 hover:border-gray-300/80 transition-colors">
+                  <div className="w-12 h-12 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#1A73E8] shrink-0">
                     <FileText className="w-6 h-6" />
                   </div>
                   <div>
@@ -396,9 +457,9 @@ export function AdminPanelPage() {
                   </div>
                 </div>
 
-                <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5 flex flex-col justify-between hover:border-gray-300/80 transition-colors">
+                <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 flex flex-col justify-between hover:border-gray-300/80 transition-colors">
                   <div className="flex items-center gap-3.5">
-                    <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#1A73E8] shrink-0">
                       <HardDrive className="w-6 h-6" />
                     </div>
                     <div>
@@ -412,7 +473,7 @@ export function AdminPanelPage() {
                   </div>
                   <div className="w-full h-2 bg-gray-200/90 rounded-full overflow-hidden mt-3.5">
                     <div
-                      className="h-full bg-[#0066FF] rounded-full"
+                      className="h-full bg-[#1A73E8] rounded-full"
                       style={{ width: `${storagePct}%` }}
                     />
                   </div>
@@ -421,7 +482,7 @@ export function AdminPanelPage() {
 
               {/* Row 2: Storage Usage Donut + Services Status */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-6">
-                <div className="lg:col-span-5 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 bg-white border border-gray-200 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
                   <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Storage Usage</h2>
 
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-8 my-auto py-2">
@@ -440,7 +501,7 @@ export function AdminPanelPage() {
                           cy="60"
                           r="48"
                           fill="none"
-                          stroke="#0066FF"
+                          stroke="#1A73E8"
                           strokeWidth="13"
                           strokeDasharray={donutCircumference}
                           strokeDashoffset={donutOffset}
@@ -458,11 +519,11 @@ export function AdminPanelPage() {
                     <div className="space-y-4 w-full sm:w-auto min-w-[140px]">
                       <div className="flex items-center justify-between gap-6">
                         <div className="flex items-center gap-2.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#0066FF]" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#1A73E8]" />
                           <span className="text-[14px] text-gray-700 font-medium">Used</span>
                         </div>
                         <span className="text-[14px] font-semibold text-gray-900">
-                          {storage ? formatStorageGb(storage.used_bytes) : "—"}
+                          {storage ? formatStorageGb(storage.used_bytes) : "-"}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-6">
@@ -471,25 +532,25 @@ export function AdminPanelPage() {
                           <span className="text-[14px] text-gray-700 font-medium">Free</span>
                         </div>
                         <span className="text-[14px] font-semibold text-gray-900">
-                          {storage ? formatStorageGb(storage.free_bytes) : "—"}
+                          {storage ? formatStorageGb(storage.free_bytes) : "-"}
                         </span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                <div className="lg:col-span-7 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
+                <div className="lg:col-span-7 bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-col justify-between">
                   <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Services Status</h2>
 
                   <div className="divide-y divide-gray-200/80">
                     <div className="py-4 first:pt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                       <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
-                          <Music className="w-5 h-5" />
+                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#1A73E8] shrink-0">
+                          <Server className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
                           <div className="text-[15px] font-semibold text-gray-900 truncate">
-                            Music &amp; Media Indexer
+                            Media Indexer
                           </div>
                           <div className="text-[13px] text-gray-500 truncate">
                             {library?.index?.scanning ? "Scanning files..." : "PocketNode Index"}
@@ -504,7 +565,7 @@ export function AdminPanelPage() {
                         <button
                           type="button"
                           onClick={handleTriggerScan}
-                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#0066FF]/40 text-[#0066FF] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
+                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#1A73E8]/40 text-[#1A73E8] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
                         >
                           Rescan
                         </button>
@@ -513,7 +574,7 @@ export function AdminPanelPage() {
 
                     <div className="py-4 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                       <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
-                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#0066FF] shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-blue-50/70 flex items-center justify-center text-[#1A73E8] shrink-0">
                           <Cloud className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
@@ -533,7 +594,7 @@ export function AdminPanelPage() {
                         <button
                           type="button"
                           onClick={handleClearThumbs}
-                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#0066FF]/40 text-[#0066FF] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
+                          className="px-3.5 sm:px-4 py-1.5 rounded-lg border border-[#1A73E8]/40 text-[#1A73E8] hover:bg-blue-50 text-[13px] sm:text-[13.5px] font-medium transition-colors cursor-pointer"
                         >
                           Clear Cache
                         </button>
@@ -545,13 +606,13 @@ export function AdminPanelPage() {
 
               {/* Row 3: Server Summary + Quick Actions */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6">
+                <div className="lg:col-span-7 bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6">
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="text-[17px] font-semibold text-gray-900">Server Details</h2>
                     <button
                       type="button"
                       onClick={loadAdminData}
-                      className="inline-flex items-center gap-1 text-[13.5px] font-medium text-[#0066FF] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[13.5px] font-medium text-[#1A73E8] hover:underline cursor-pointer"
                     >
                       <span>Refresh</span>
                       <ArrowRight className="w-3.5 h-3.5" />
@@ -562,7 +623,7 @@ export function AdminPanelPage() {
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-gray-500 shrink-0">Media Root</span>
                       <span className="text-gray-800 font-mono text-[12.5px] truncate min-w-0 flex-1 text-right">
-                        {storage?.media_root || "—"}
+                        {storage?.media_root || "-"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3">
@@ -574,7 +635,7 @@ export function AdminPanelPage() {
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-gray-500 shrink-0">Port / Version</span>
                       <span className="text-gray-800 font-medium truncate min-w-0 text-right">
-                        :{server?.port || 8080} · {server?.version || "dev"}
+                        :{server?.port || 8080}, {server?.version || "dev"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-3">
@@ -586,16 +647,16 @@ export function AdminPanelPage() {
                   </div>
                 </div>
 
-                <div className="lg:col-span-5 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
+                <div className="lg:col-span-5 bg-white border border-gray-200 shadow-xs rounded-2xl p-6 flex flex-col justify-between">
                   <h2 className="text-[17px] font-semibold text-gray-900 mb-4">Quick Actions</h2>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-2 my-auto">
+                  <div className="grid grid-cols-3 gap-2 my-auto">
                     <button
                       type="button"
-                      onClick={() => navigate("/vault")}
+                      onClick={() => navigate("/vault/home")}
                       className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
                     >
-                      <Folder className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
+                      <Folder className="w-6 h-6 text-[#1A73E8] group-hover:scale-110 transition-transform" />
                       <span className="text-[13px] font-medium text-gray-800 text-center">
                         Cloud Drive
                       </span>
@@ -603,21 +664,10 @@ export function AdminPanelPage() {
 
                     <button
                       type="button"
-                      onClick={() => navigate("/music")}
+                      onClick={() => handleSelectNav("Users")}
                       className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
                     >
-                      <Music className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
-                      <span className="text-[13px] font-medium text-gray-800 text-center">
-                        Music Player
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setActiveNav("Users")}
-                      className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
-                    >
-                      <Users className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
+                      <Users className="w-6 h-6 text-[#1A73E8] group-hover:scale-110 transition-transform" />
                       <span className="text-[13px] font-medium text-gray-800 text-center">
                         Manage Users
                       </span>
@@ -625,10 +675,10 @@ export function AdminPanelPage() {
 
                     <button
                       type="button"
-                      onClick={() => setActiveNav("Settings")}
+                      onClick={() => handleSelectNav("Settings")}
                       className="flex flex-col items-center justify-center gap-2.5 py-4 px-2 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer group"
                     >
-                      <Settings className="w-6 h-6 text-[#0066FF] group-hover:scale-110 transition-transform" />
+                      <Settings className="w-6 h-6 text-[#1A73E8] group-hover:scale-110 transition-transform" />
                       <span className="text-[13px] font-medium text-gray-800 text-center">
                         Settings
                       </span>
@@ -638,19 +688,19 @@ export function AdminPanelPage() {
               </div>
 
               {/* Row 4: User Access Policy Control */}
-              <div className="mt-6 bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6">
+              <div className="mt-6 bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
                   <div>
                     <h2 className="text-[17px] font-semibold text-gray-900">
-                      User Access Policy (Cloud &amp; Music)
+                      User Access Policy (Cloud Drive)
                     </h2>
                     <p className="text-[13px] text-gray-500 mt-0.5">
-                      Standard users have full Drive access by default. Only Music Player stays Read &amp; Download only for users.
+                      Standard users have full Drive access by default. Toggle each permission below to restrict what users can do.
                     </p>
                   </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-[12px] font-semibold self-start sm:self-auto">
-                    <Lock className="w-3.5 h-3.5 text-[#0066FF]" />
-                    <span>Music: Read-Only</span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-slate-100 text-slate-700 text-[12px] font-semibold self-start sm:self-auto">
+                    <Lock className="w-3.5 h-3.5 text-[#1A73E8]" />
+                    <span>Cloud Drive Policy</span>
                   </span>
                 </div>
 
@@ -684,7 +734,7 @@ export function AdminPanelPage() {
                         onClick={() => handleToggleCloudPolicy(perm.key)}
                         className={`text-left rounded-2xl border p-4 flex items-center justify-between gap-3 transition-all cursor-pointer ${
                           active
-                            ? "border-[#0066FF]/40 bg-[#E5F0FF]/40"
+                            ? "border-[#1A73E8]/40 bg-[#E8F0FE]/40"
                             : "border-gray-200/80 bg-[#F8FAFC] hover:border-gray-300"
                         }`}
                       >
@@ -692,7 +742,7 @@ export function AdminPanelPage() {
                           <div
                             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                               active
-                                ? "bg-[#0066FF] text-white"
+                                ? "bg-[#1A73E8] text-white"
                                 : "bg-gray-200/80 text-gray-500"
                             }`}
                           >
@@ -706,7 +756,7 @@ export function AdminPanelPage() {
                           </div>
                         </div>
                         <span
-                          className={`px-2.5 py-1 rounded-full text-[11.5px] font-semibold shrink-0 ${
+                          className={`px-2.5 py-1 rounded-md text-[11.5px] font-semibold shrink-0 ${
                             active
                               ? "bg-[#16A34A]/15 text-[#16A34A]"
                               : "bg-gray-200 text-gray-600"
@@ -721,7 +771,7 @@ export function AdminPanelPage() {
               </div>
             </>
           ) : activeNav === "Users" ? (
-            <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl overflow-hidden">
+            <div className="bg-white border border-gray-200 shadow-xs rounded-2xl overflow-hidden">
               <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                 <div className="min-w-0">
                   <h2 className="text-[17px] font-semibold text-gray-900">Registered Accounts</h2>
@@ -742,7 +792,7 @@ export function AdminPanelPage() {
                       className="px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4"
                     >
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="w-9 h-9 rounded-full bg-[#E5F0FF] text-[#0066FF] font-semibold flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#E8F0FE] text-[#1A73E8] font-semibold flex items-center justify-center shrink-0">
                           {u.username.slice(0, 1).toUpperCase()}
                         </div>
                         <div className="min-w-0">
@@ -773,52 +823,6 @@ export function AdminPanelPage() {
                 </div>
               )}
             </div>
-          ) : activeNav === "Music & Library" ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                {[
-                  { label: "Audio Tracks", value: counts.audio || 0 },
-                  { label: "Images", value: counts.image || 0 },
-                  { label: "Videos", value: counts.video || 0 },
-                  { label: "Documents", value: counts.file || 0 },
-                ].map((c) => (
-                  <div
-                    key={c.label}
-                    className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-5"
-                  >
-                    <div className="text-[24px] font-bold text-gray-900">{c.value}</div>
-                    <div className="text-[13px] text-gray-500 mt-1">{c.label}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-[16px] font-semibold text-gray-900">Index &amp; Thumbnails</h3>
-                  <p className="text-[13px] text-gray-500 mt-0.5">
-                    {library?.total || 0} indexed items · {formatBytes(library?.total_size || 0)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2.5 sm:gap-3">
-                  <button
-                    type="button"
-                    onClick={handleTriggerScan}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[13.5px] font-medium cursor-pointer"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    <span>Rescan Library</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClearThumbs}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-700 text-[13.5px] font-medium cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    <span>Clear Thumbs</span>
-                  </button>
-                </div>
-              </div>
-            </div>
           ) : activeNav === "Storage" ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -827,10 +831,9 @@ export function AdminPanelPage() {
                     type="button"
                     onClick={() => {
                       setFsScope("media");
-                      setFsDir("");
                     }}
                     className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                      fsScope === "media" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
+                      fsScope === "media" ? "bg-white text-[#1A73E8] shadow-xs" : "text-gray-600"
                     }`}
                   >
                     Media Root
@@ -839,10 +842,9 @@ export function AdminPanelPage() {
                     type="button"
                     onClick={() => {
                       setFsScope("mobile");
-                      setFsDir("");
                     }}
                     className={`px-3.5 py-1.5 rounded-lg text-[13px] font-semibold cursor-pointer ${
-                      fsScope === "mobile" ? "bg-white text-[#0066FF] shadow-xs" : "text-gray-600"
+                      fsScope === "mobile" ? "bg-white text-[#1A73E8] shadow-xs" : "text-gray-600"
                     }`}
                   >
                     Mobile Root
@@ -850,17 +852,10 @@ export function AdminPanelPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={uploadRef}
-                    type="file"
-                    multiple
-                    className="hidden"
-                    onChange={handleFsUpload}
-                  />
                   <button
                     type="button"
                     onClick={() => uploadRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[13px] sm:text-[13.5px] font-medium cursor-pointer"
+                    className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white text-[13px] sm:text-[13.5px] font-medium cursor-pointer"
                   >
                     <Upload className="w-4 h-4" />
                     <span>Upload</span>
@@ -881,7 +876,7 @@ export function AdminPanelPage() {
                   <button
                     type="button"
                     onClick={() => setFsDir("")}
-                    className="hover:text-[#0066FF] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
+                    className="hover:text-[#1A73E8] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
                   >
                     Root
                   </button>
@@ -891,7 +886,7 @@ export function AdminPanelPage() {
                       <button
                         type="button"
                         onClick={() => setFsDir(b.path)}
-                        className="hover:text-[#0066FF] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
+                        className="hover:text-[#1A73E8] cursor-pointer px-1.5 py-0.5 rounded hover:bg-blue-50"
                       >
                         {b.label}
                       </button>
@@ -900,7 +895,7 @@ export function AdminPanelPage() {
                 </div>
               )}
 
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl divide-y divide-gray-100">
+              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl divide-y divide-gray-100">
                 {fsLoading ? (
                   <div className="p-8 text-center text-gray-500 text-[14px]">Loading...</div>
                 ) : filteredFsItems.length === 0 ? (
@@ -925,7 +920,7 @@ export function AdminPanelPage() {
                           <div className="text-[12px] text-gray-500 truncate">
                             {item.isDir
                               ? "Folder"
-                              : `${formatBytes(item.size)} · ${formatRelativeTime(item.modified)}`}
+                              : `${formatBytes(item.size)}, ${formatRelativeTime(item.modified)}`}
                           </div>
                         </div>
                       </div>
@@ -949,10 +944,10 @@ export function AdminPanelPage() {
             <div className="max-w-2xl space-y-5">
               <form
                 onSubmit={handlePublish}
-                className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 space-y-4"
+                className="bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6 space-y-4"
               >
                 <div className="flex items-center gap-3">
-                  <Server className="w-5 h-5 text-[#0066FF] shrink-0" />
+                  <Server className="w-5 h-5 text-[#1A73E8] shrink-0" />
                   <div className="min-w-0">
                     <h3 className="text-[16px] font-semibold text-gray-900">
                       Publish Server URL
@@ -968,21 +963,21 @@ export function AdminPanelPage() {
                     value={publishUrl}
                     onChange={(e) => setPublishUrl(e.target.value)}
                     placeholder="https://your-tunnel.trycloudflare.com"
-                    className="w-full min-w-0 flex-1 h-11 px-3.5 rounded-xl border border-gray-200 text-[14px] outline-none focus:border-[#0066FF]"
+                    className="w-full min-w-0 flex-1 h-11 px-3.5 rounded-xl border border-gray-200 text-[14px] outline-none focus:border-[#1A73E8]"
                   />
                   <button
                     type="submit"
                     disabled={publishing}
-                    className="w-full sm:w-auto px-5 h-11 rounded-xl bg-gradient-to-r from-[#0B0F19] via-[#0052CC] to-[#0066FF] hover:opacity-95 text-white shadow-sm shadow-blue-600/20 text-[14px] font-semibold cursor-pointer shrink-0"
+                    className="w-full sm:w-auto px-5 h-11 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] text-white text-[14px] font-semibold cursor-pointer shrink-0"
                   >
                     {publishing ? "Publishing..." : "Publish"}
                   </button>
                 </div>
               </form>
 
-              <div className="bg-white/80 backdrop-blur-md border border-white/90 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <BookOpen className="w-5 h-5 text-[#0066FF] shrink-0" />
+                  <BookOpen className="w-5 h-5 text-[#1A73E8] shrink-0" />
                   <div className="min-w-0">
                     <div className="text-[15px] font-semibold text-gray-900">
                       Offline Admin Guide
@@ -1002,5 +997,19 @@ export function AdminPanelPage() {
             </div>
           )}
     </AppShell>
+
+    {/* Mobile upload + button: same thumb-reachable spot as Drive,
+        works on every admin page (uploads to the current FS scope/dir). */}
+    <button
+      type="button"
+      onClick={() => uploadRef.current?.click()}
+      aria-label="Upload files"
+      title="Upload files"
+      style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }}
+      className="fixed right-4 z-40 lg:hidden grid place-items-center w-14 h-14 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] active:scale-95 text-white shadow-lg shadow-black/25 cursor-pointer"
+    >
+      <Plus className="w-6 h-6" />
+    </button>
+    </>
   );
 }

@@ -2,14 +2,14 @@
   "id": "/",
   "name": "PocketNode",
   "short_name": "PocketNode",
-  "description": "Personal Cloud Drive, Music Player & Admin Console",
+  "description": "Your Personal Cloud Storage. Anywhere.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#F8FAFC",
-  "theme_color": "#0066FF",
+  "background_color": "#F8FAFD",
+  "theme_color": "#1A73E8",
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -38,15 +38,9 @@
   ],
   "shortcuts": [
     {
-      "name": "Cloud Drive",
-      "short_name": "Drive",
+      "name": "My Storage",
+      "short_name": "Storage",
       "url": "/vault",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Music Player",
-      "short_name": "Music",
-      "url": "/music",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     },
     {

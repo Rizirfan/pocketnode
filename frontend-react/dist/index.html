@@ -2,21 +2,29 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Apply the saved appearance before first paint (avoids a light flash in dark mode).
+      try {
+        var m = localStorage.getItem("pn-theme-mode") || "system";
+        var dark = m === "dark" || (m === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        if (dark) document.documentElement.classList.add("dark");
+      } catch (e) {}
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0066FF" />
+    <meta name="theme-color" content="#1A73E8" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="PocketNode" />
-    <meta name="description" content="PocketNode — Personal Cloud Drive, Music Player & Admin Console" />
+    <meta name="description" content="PocketNode file storage" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>PocketNode</title>
-    <script type="module" crossorigin src="/assets/index-Cikjn7UY.js"></script>
-    <link rel="stylesheet" crossorigin href="/assets/index-Dk5MPpf0.css">
+    <script type="module" crossorigin src="/assets/index-WdDTyKxr.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-Cmt4Efb1.css">
   </head>
-  <body class="bg-white text-[#111827] font-sans antialiased selection:bg-[#E5F0FF] selection:text-[#0066FF]">
+  <body class="bg-[#F8FAFD] text-[#1F2937] font-sans antialiased">
     <div id="root"></div>
     <script src="/config.js"></script>
   </body>

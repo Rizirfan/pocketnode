@@ -6,9 +6,12 @@
   "rewrites": [
     { "source": "/admin-guide", "destination": "/admin-guide.html" },
     { "source": "/login", "destination": "/index.html" },
+    { "source": "/register", "destination": "/index.html" },
     { "source": "/admin-login", "destination": "/index.html" },
     { "source": "/vault", "destination": "/index.html" },
+    { "source": "/vault/(.*)", "destination": "/index.html" },
     { "source": "/drive", "destination": "/index.html" },
+    { "source": "/drive/(.*)", "destination": "/index.html" },
     { "source": "/music", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/admin/(.*)", "destination": "/index.html" }
