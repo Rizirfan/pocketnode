@@ -29,6 +29,9 @@ CONFIG_JS_FILE = BASE_DIR / "public" / "config.js"
 
 CLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.(?:lhr\.life|localhost\.run)")
+# Generic hosts mentioned in the localhost.run SSH banner text. These are
+# NOT the assigned tunnel URL and must never be published to discovery.
+NON_TUNNEL_HOSTS = {"admin.localhost.run", "www.localhost.run"}
 
 
 def load_dotenv(path: Path) -> None:
@@ -529,6 +532,8 @@ def stream_tunnel_output(
     assert proc.stdout is not None
     for line in proc.stdout:
         match = pattern.search(line)
+        if match and match.group(0).removeprefix("https://").lower() in NON_TUNNEL_HOSTS:
+            match = None
         if match and match.group(0) != announced_url:
             announced_url = match.group(0)
             print_tunnel_banner(provider, announced_url, frontend_url, remote=remote, branch=branch)
