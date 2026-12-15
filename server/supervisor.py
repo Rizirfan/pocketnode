@@ -185,7 +185,7 @@ def resolve_tunnel_command(mode: str, port: int) -> tuple[str, list[str], re.Pat
             print("[Tunnel] cloudflared not found. Run: pkg install cloudflared -y", flush=True)
             return None
 
-    if mode in {"localhost.run", "ssh"}:
+    if mode in {"localhost.run", "ssh", "auto"}:
         if ssh_bin:
             return (
                 "localhost.run",
