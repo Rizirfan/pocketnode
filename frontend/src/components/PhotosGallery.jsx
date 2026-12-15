@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { thumbUrl } from "@/lib/auth";
+import { mediaUrl, thumbUrl } from "@/lib/auth";
 
 /**
  * Google Photos (classic timeline) layout:
@@ -98,8 +98,18 @@ function PhotoTile({
   onTouchMove,
   onTouchEnd,
 }) {
+  const [useFallback, setUseFallback] = useState(false);
   const [failed, setFailed] = useState(false);
   const isVideo = photo.kind === "video";
+
+  useEffect(() => {
+    setUseFallback(false);
+    setFailed(false);
+  }, [photo?.path, photo?.modified]);
+
+  const imgSrc = useFallback
+    ? mediaUrl(photo.path)
+    : thumbUrl(photo.path, 720, photo.modified);
 
   return (
     <div
@@ -115,10 +125,13 @@ function PhotoTile({
     >
       {!failed ? (
         <img
-          src={thumbUrl(photo.path, 720, photo.modified)}
+          src={imgSrc}
           alt={photo.name}
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (!useFallback && !isVideo) setUseFallback(true);
+            else setFailed(true);
+          }}
           className="w-full h-full object-cover block"
           draggable={false}
         />

@@ -23,16 +23,25 @@ import { mediaUrl, thumbUrl } from "@/lib/auth";
 import { formatBytes, formatRelativeTime } from "@/lib/format";
 
 function GridFileVisual({ item }) {
+  const [useFallback, setUseFallback] = useState(false);
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setUseFallback(false);
+    setFailed(false);
+  }, [item?.path, item?.modified]);
 
   if (!failed && item.kind === "image") {
     return (
       <div className="w-full h-28 rounded-xl overflow-hidden bg-gray-100 border border-gray-100 relative">
         <img
-          src={thumbUrl(item.path, 480, item.modified)}
+          src={useFallback ? mediaUrl(item.path) : thumbUrl(item.path, 480, item.modified)}
           alt={item.name}
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => {
+            if (!useFallback) setUseFallback(true);
+            else setFailed(true);
+          }}
           className="w-full h-full object-cover"
         />
       </div>

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { Archive, FileCode2, FileText, Film, Music } from "lucide-react";
-import { thumbUrl } from "@/lib/auth";
+import { mediaUrl, thumbUrl } from "@/lib/auth";
 
 export function FileTypeIcon({ file, size = "md" }) {
+  const [useFallback, setUseFallback] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   useEffect(() => {
+    setUseFallback(false);
     setImgFailed(false);
   }, [file?.path, file?.modified]);
 
@@ -33,10 +35,13 @@ export function FileTypeIcon({ file, size = "md" }) {
       return (
         <div className={`${dim} rounded-md overflow-hidden border border-gray-200 shrink-0 bg-gray-100`}>
           <img
-            src={thumbUrl(file.path, 240, file.modified)}
+            src={useFallback ? mediaUrl(file.path) : thumbUrl(file.path, 240, file.modified)}
             alt={file.name}
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => {
+              if (!useFallback) setUseFallback(true);
+              else setImgFailed(true);
+            }}
             className="w-full h-full object-cover"
           />
         </div>

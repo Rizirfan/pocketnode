@@ -3,7 +3,7 @@
 PocketNode is a lightweight, self-hosted **Cloud Drive**, **Music Player**, and **Admin Console** built as an installable Progressive Web App (React + Vite + Tailwind CSS) powered by a zero-framework Python HTTP server (`server/server.py`). Designed to run seamlessly on **Android (Termux)**, **Windows**, **macOS**, or **Linux** over local Wi-Fi LAN or behind a tunnel:
 
 - **Offline / Wi-Fi LAN Mode (Zero Internet):** Open `http://<host-ip>:8080` directly from phones, tablets, or desktops on the same network, or install PocketNode as a standalone PWA.
-- **Public Tunnel Mode (Free):** Deploy `frontend/dist` via [Render](render.yaml) or [Vercel](vercel.json), pair with GitHub Gist discovery (`backend/discovery.py`), and expose your local node with Cloudflare Quick Tunnel (`*.trycloudflare.com`) or `localhost.run` via [supervisor.py](server/supervisor.py).
+- **Public Tunnel Mode (Free):** Deploy `frontend/dist` via [Render](render.yaml), pair with GitHub Gist discovery (`backend/discovery.py`), and expose your local node with Cloudflare Quick Tunnel (`*.trycloudflare.com`) or `localhost.run` via [supervisor.py](server/supervisor.py).
 
 ---
 
@@ -67,8 +67,7 @@ PocketNode builds with full PWA support out of [frontend/public](frontend/public
 ├── public/
 │   └── config.js              # Runtime backend URL & Gist discovery config (never commit live URLs)
 ├── .env.example               # Local environment variable template
-├── render.yaml                # Render Static Site deploy config (builds frontend/dist)
-└── vercel.json                # Vercel deploy config (builds frontend/dist)
+└── render.yaml                # Render Static Site deploy config (builds frontend/dist)
 ```
 
 ---
@@ -166,4 +165,4 @@ Vite automatically proxies `/api`, `/media`, `/thumb`, `/stream`, and `/health` 
 
 - Never commit `.env`, `users.db`, `media_index.db`, `vectors.db`, `cloud_policy.json`, `.thumbs/`, `node_modules/`, or personal media directories (`media/`) — all are listed in [`.gitignore`](.gitignore).
 - Set `ALLOW_REGISTRATION=0` in `.env` unless public account registration is intended.
-- Keep `public/config.js` empty in Git; inject `BACKEND_URL` or `DISCOVERY_GIST_ID` via Render/Vercel environment variables or [supervisor.py](server/supervisor.py) at runtime.
+- Keep `public/config.js` empty in Git; inject `BACKEND_URL` or `DISCOVERY_GIST_ID` via Render environment variables or [supervisor.py](server/supervisor.py) at runtime.

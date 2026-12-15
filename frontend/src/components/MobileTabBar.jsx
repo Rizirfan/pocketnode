@@ -20,7 +20,7 @@ export function MobileTabBar({ items = [], ariaLabel = "Mobile Navigation" }) {
       style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
     >
       <div
-        className="w-full rounded-t-[20px] border-t border-gray-200/80 bg-white/85 backdrop-blur-xl shadow-[0_-8px_30px_rgba(17,24,39,0.08)] px-2 pt-1.5 pb-1 grid gap-1"
+        className="w-full rounded-t-[20px] border-t border-gray-200/80 bg-white/95 backdrop-blur-xl shadow-[0_-8px_30px_rgba(17,24,39,0.08)] px-2 pt-1.5 pb-1 grid gap-1"
         style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       >
         {items.map((item) => {
@@ -31,17 +31,18 @@ export function MobileTabBar({ items = [], ariaLabel = "Mobile Navigation" }) {
               to={item.path}
               className={({ isActive }) =>
                 `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 cursor-pointer transition-all duration-200 active:scale-[0.97] ${
-                  isActive ? "text-[#1A73E8]" : "text-gray-500 active:text-gray-900"
+                  isActive ? "text-gray-900" : "text-gray-500 active:text-gray-900"
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  {/* Active indicator pill: soft light-blue horizontal capsule
-                      (9999px radius) around the icon only */}
+                  {/* Active indicator pill: clean white capsule around the icon only */}
                   <span
                     className={`pn-active-pill w-16 max-w-full h-8 rounded-[9999px] flex items-center justify-center transition-colors duration-200 ${
-                      isActive ? "pn-pill-active bg-[#E8F0FE]" : "bg-transparent"
+                      isActive
+                        ? "pn-pill-active bg-white border border-gray-200/80 shadow-xs"
+                        : "bg-transparent"
                     }`}
                   >
                     <Icon

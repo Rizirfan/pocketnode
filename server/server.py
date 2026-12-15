@@ -1657,7 +1657,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             width = 480
         width = max(64, min(width, 1600))
         if source.suffix.lower() == ".svg":
-            self._redirect(f"/media/{quote(rel)}")
+            self._stream_media_file(source)
             return
         asset = MEDIA_DB.get_asset(rel)
         if asset is None:
@@ -1669,8 +1669,12 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             version = f"{stat.st_mtime_ns}-{stat.st_size}"
         except OSError:
             version = ""
-        thumb = ensure_thumbnail(THUMBS_DIR, source, rel, width, classify_file(source), duration, version)
+        kind = classify_file(source)
+        thumb = ensure_thumbnail(THUMBS_DIR, source, rel, width, kind, duration, version)
         if not thumb:
+            if kind == "image":
+                self._stream_media_file(source)
+                return
             self._send_text("Not found", 404)
             return
         try:

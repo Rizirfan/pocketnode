@@ -75,9 +75,9 @@ tmux new -s server
 ## 4. Fixed Public URL via Your Own GitHub Gist
 
 1. Create your own **Public Gist** containing `pocketnode.json`.
-2. Add your Gist ID to your **Render/Vercel Environment Variables** (`DISCOVERY_GIST_ID`) so it stays out of public Git commits.
+2. Add your Gist ID to your **Render Environment Variables** (`DISCOVERY_GIST_ID`) so it stays out of public Git commits.
 3. Add `DISCOVERY_GIST_ID` and a `gist`-scoped `GITHUB_GIST_TOKEN` to your **phone's local `.env`**.
-4. Whenever `cloudflared` assigns a new URL, `supervisor.py` updates your Gist and your Render/Vercel frontend connects automatically.
+4. Whenever `cloudflared` assigns a new URL, `supervisor.py` updates your Gist and your Render frontend connects automatically.
 
 > **Security:** Never commit `.env` to GitHub and never put `GITHUB_GIST_TOKEN`, `MEDIA_PASS`, or `SESSION_SECRET` into `public/config.js` or hosting environment variables.
 
