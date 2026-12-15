@@ -139,7 +139,17 @@ class SQLiteUserDB:
         with self._lock:
             self._conn.close()
 
-    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+    def create_user(
+        self,
+        username: str,
+        password: str,
+        role: str = "user",
+        reserved_usernames: set[str] | None = None,
+    ) -> dict:
+        """Create a new user or admin account after validating credentials."""
+        clean_role = str(role or "user").strip().lower()
+        if clean_role not in {"admin", "user"}:
+            raise ValueError("Role must be 'admin' or 'user'")
         clean_user = _validate_registration_input(username, password, reserved_usernames)
         pw_hash = hash_password(password)
         now = int(time.time())
@@ -148,15 +158,18 @@ class SQLiteUserDB:
                 self._conn.execute(
                     """
                     INSERT INTO users (username, password_hash, role, created_at, last_login_at)
-                    VALUES (?, ?, 'user', ?, ?)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
-                    (clean_user, pw_hash, now, now),
+                    (clean_user, pw_hash, clean_role, now, now),
                 )
                 self._conn.commit()
         except sqlite3.IntegrityError as exc:
             raise DuplicateUserError("Username already exists") from exc
 
-        return {"username": clean_user, "role": "user", "created_at": now}
+        return {"username": clean_user, "role": clean_role, "created_at": now}
+
+    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+        return self.create_user(username, password, role="user", reserved_usernames=reserved_usernames)
 
     def authenticate(self, username: str, password: str) -> str | None:
         clean_user = username.strip()
@@ -501,7 +514,17 @@ class PocketBaseUserDB:
         safe = escape_pb_filter(clean.lower())
         return self.client.find_first(self.USERS_COLLECTION, f"(username_lower='{safe}')", fields=fields)
 
-    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+    def create_user(
+        self,
+        username: str,
+        password: str,
+        role: str = "user",
+        reserved_usernames: set[str] | None = None,
+    ) -> dict:
+        """Create a new user or admin account in PocketBase."""
+        clean_role = str(role or "user").strip().lower()
+        if clean_role not in {"admin", "user"}:
+            raise ValueError("Role must be 'admin' or 'user'")
         clean_user = _validate_registration_input(username, password, reserved_usernames)
         pw_hash = hash_password(password)
         now = int(time.time())
@@ -514,7 +537,7 @@ class PocketBaseUserDB:
                     "username": clean_user,
                     "username_lower": clean_user.lower(),
                     "password_hash": pw_hash,
-                    "role": "user",
+                    "role": clean_role,
                     "token_version": 1,
                     "created_at": now,
                     "last_login_at": now,
@@ -524,7 +547,10 @@ class PocketBaseUserDB:
                 raise DuplicateUserError("Username already exists")
             if status not in {200, 201}:
                 raise RuntimeError(data.get("message") or f"PocketBase register failed (HTTP {status})")
-        return {"username": clean_user, "role": "user", "created_at": now}
+        return {"username": clean_user, "role": clean_role, "created_at": now}
+
+    def register(self, username: str, password: str, reserved_usernames: set[str] | None = None) -> dict:
+        return self.create_user(username, password, role="user", reserved_usernames=reserved_usernames)
 
     def authenticate(self, username: str, password: str) -> str | None:
         clean_user = username.strip()

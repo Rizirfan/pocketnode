@@ -206,6 +206,10 @@
 .dark .bg-amber-50 {
   background-color: rgba(245, 158, 11, 0.16) !important;
 }
+.dark .bg-emerald-50,
+.dark .bg-emerald-50\/70 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
 
 /* Text */
 .dark .text-gray-900,
@@ -241,6 +245,11 @@
 }
 .dark .text-red-600 {
   color: #ff8a80 !important;
+}
+.dark .text-emerald-700,
+.dark .text-emerald-800,
+.dark .text-emerald-900 {
+  color: #6ee7b7 !important;
 }
 .dark .placeholder-gray-500::placeholder {
   color: #98989f !important;

@@ -237,7 +237,7 @@ USER_DB = create_user_db(
     pb_password=POCKETBASE_ADMIN_PASSWORD,
     fallback_sqlite=POCKETBASE_FALLBACK_SQLITE,
 )
-ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "1").strip().lower() not in {"0", "false", "no", "off"}
+ALLOW_REGISTRATION = os.environ.get("ALLOW_REGISTRATION", "0").strip().lower() not in {"0", "false", "no", "off"}
 MEDIA_DB_PATH = Path(os.environ.get("MEDIA_DB_PATH", str(BASE_DIR / "media_index.db"))).expanduser().resolve()
 THUMBS_DIR = Path(os.environ.get("THUMBS_DIR", str(BASE_DIR / ".thumbs"))).expanduser().resolve()
 MEDIA_DB = create_media_db(MEDIA_DB_PATH)
@@ -2901,6 +2901,27 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 status=201,
                 extra_headers=self._auth_cookie_headers(token),
             )
+            return
+
+        if route == "/api/admin/users/create":
+            if not self._require_admin_json():
+                return
+            try:
+                data = self._read_json_body()
+                target_user = str(data.get("username", "")).strip()
+                pw = str(data.get("password", ""))
+                role = str(data.get("role", "user")).strip().lower() or "user"
+                created = USER_DB.create_user(
+                    target_user,
+                    pw,
+                    role=role,
+                    reserved_usernames={MEDIA_USER},
+                )
+                self._send_json({"ok": True, "user": created}, status=201)
+            except DuplicateUserError as exc:
+                self._send_json({"error": str(exc)}, status=409)
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
             return
 
         if route == "/api/admin/users/role":

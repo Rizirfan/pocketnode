@@ -3,15 +3,19 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from "react-route
 import {
   ArrowRight,
   BookOpen,
+  Check,
   ChevronRight,
   Cloud,
+  Copy,
   Eye,
+  EyeOff,
   FilePlus2,
   FileText,
   Folder,
   FolderPlus,
   HardDrive,
   Home,
+  KeyRound,
   Lock,
   Menu,
   Pencil,
@@ -22,6 +26,7 @@ import {
   Shield,
   Trash2,
   Upload,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -118,6 +123,13 @@ export function AdminPanelPage() {
 
   const [publishUrl, setPublishUrl] = useState("");
   const [publishing, setPublishing] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState("user");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [lastCreatedUser, setLastCreatedUser] = useState(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !isAdmin) {
@@ -188,6 +200,65 @@ export function AdminPanelPage() {
       loadAdminData();
     } catch (err) {
       showToast(err.message || "Failed to clear thumbnails", "error");
+    }
+  };
+
+  const generateStrongPassword = () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
+    const bytes = new Uint8Array(14);
+    crypto.getRandomValues(bytes);
+    const pw = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+    setNewPassword(pw);
+    setShowNewPassword(true);
+  };
+
+  const handleCopyCreatedCreds = async () => {
+    if (!lastCreatedUser) return;
+    const text = `PocketNode Login\nRole: ${lastCreatedUser.role}\nUsername: ${lastCreatedUser.username}\nPassword: ${lastCreatedUser.password}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCreds(true);
+      showToast("Credentials copied to clipboard", "success");
+      setTimeout(() => setCopiedCreds(false), 2000);
+    } catch {
+      showToast("Could not access clipboard", "error");
+    }
+  };
+
+  const handleCreateUser = async (e) => {
+    e.preventDefault();
+    const cleanUser = newUsername.trim();
+    if (!cleanUser || !newPassword) {
+      showToast("Enter a username and password", "error");
+      return;
+    }
+    setCreatingUser(true);
+    try {
+      const res = await apiJson("/api/admin/users/create", {
+        method: "POST",
+        body: JSON.stringify({
+          username: cleanUser,
+          password: newPassword,
+          role: newRole,
+        }),
+      });
+      const created = res?.user || { username: cleanUser, role: newRole };
+      showToast(`Created ${created.role} account "${created.username}"`, "success");
+      setLastCreatedUser({
+        username: created.username,
+        password: newPassword,
+        role: created.role,
+      });
+      setCopiedCreds(false);
+      setNewUsername("");
+      setNewPassword("");
+      setNewRole("user");
+      setShowNewPassword(false);
+      loadAdminData();
+    } catch (err) {
+      showToast(err.message || "Could not create user", "error");
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -755,15 +826,162 @@ export function AdminPanelPage() {
               </div>
             </>
           ) : activeNav === "Users" ? (
-            <div className="bg-white border border-gray-200 shadow-xs rounded-2xl overflow-hidden">
-              <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-                <div className="min-w-0">
-                  <h2 className="text-[17px] font-semibold text-gray-900">Registered Accounts</h2>
-                  <p className="text-[13px] text-gray-500 truncate">
-                    Primary .env admin: <span className="font-medium">{overview?.primary_admin}</span>
-                  </p>
+            <div className="space-y-4">
+              <form
+                onSubmit={handleCreateUser}
+                className="bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#E8F0FE] text-[#1A73E8] flex items-center justify-center shrink-0">
+                      <UserPlus className="w-4.5 h-4.5" />
+                    </div>
+                    <div>
+                      <h2 className="text-[16px] font-semibold text-gray-900">
+                        Create User ID &amp; Password
+                      </h2>
+                      <p className="text-[12.5px] text-gray-500">
+                        Only administrators can provision new accounts when public sign-up is off.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-semibold ${
+                      server?.allow_registration
+                        ? "bg-amber-50 text-amber-700 border border-amber-200"
+                        : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span>
+                      {server?.allow_registration
+                        ? "Public Sign-Up Enabled"
+                        : "Admin-Only Provisioning"}
+                    </span>
+                  </span>
                 </div>
-              </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[12px] font-semibold text-gray-600 mb-1">
+                      User ID / Username
+                    </label>
+                    <input
+                      type="text"
+                      value={newUsername}
+                      onChange={(e) => setNewUsername(e.target.value)}
+                      placeholder="e.g. john.doe (3-32 chars)"
+                      className="w-full h-10 px-3 rounded-xl border border-gray-300 text-[13.5px] outline-none focus:border-[#1A73E8]"
+                      required
+                    />
+                  </div>
+
+                  <div className="sm:col-span-4">
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[12px] font-semibold text-gray-600">
+                        Password (min 8 chars)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={generateStrongPassword}
+                        className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#1A73E8] hover:underline cursor-pointer"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>Generate</span>
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? "text" : "password"}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Enter strong password"
+                        className="w-full h-10 pl-3 pr-10 rounded-xl border border-gray-300 text-[13.5px] outline-none focus:border-[#1A73E8]"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((v) => !v)}
+                        aria-label={showNewPassword ? "Hide password" : "Show password"}
+                        className="absolute right-0 top-0 w-10 h-10 flex items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[12px] font-semibold text-gray-600 mb-1">
+                      Role
+                    </label>
+                    <select
+                      value={newRole}
+                      onChange={(e) => setNewRole(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl border border-gray-300 bg-white text-[13.5px] outline-none focus:border-[#1A73E8]"
+                    >
+                      <option value="user">User</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={creatingUser}
+                      className="w-full h-10 px-4 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-60 text-white text-[13.5px] font-semibold cursor-pointer"
+                    >
+                      {creatingUser ? "Creating..." : "Create"}
+                    </button>
+                  </div>
+                </div>
+
+                {lastCreatedUser && (
+                  <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                    <div className="text-emerald-900">
+                      <span className="font-semibold">Account ready:</span>{" "}
+                      <code className="font-mono font-semibold">{lastCreatedUser.username}</code>{" "}
+                      ({lastCreatedUser.role}) &mdash; password:{" "}
+                      <code className="font-mono">{lastCreatedUser.password}</code>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCopyCreatedCreds}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-semibold hover:bg-emerald-50 cursor-pointer"
+                      >
+                        {copiedCreds ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedCreds ? "Copied" : "Copy"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLastCreatedUser(null)}
+                        aria-label="Dismiss"
+                        className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </form>
+
+              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl overflow-hidden">
+                <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <h2 className="text-[17px] font-semibold text-gray-900">Registered Accounts</h2>
+                    <p className="text-[13px] text-gray-500 truncate">
+                      Primary .env admin: <span className="font-medium">{overview?.primary_admin}</span>
+                    </p>
+                  </div>
+                </div>
               {usersList.length === 0 ? (
                 <div className="p-10 text-center text-gray-500 text-[14px]">
                   No additional registered users yet.
@@ -806,6 +1024,7 @@ export function AdminPanelPage() {
                   ))}
                 </div>
               )}
+              </div>
             </div>
           ) : activeNav === "Storage" ? (
             <div className="space-y-4">
