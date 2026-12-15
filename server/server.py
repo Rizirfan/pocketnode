@@ -4,6 +4,8 @@ from http import HTTPStatus
 import http.client
 from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import ctypes
+import gzip
 import hashlib
 import hmac
 import json
@@ -174,9 +176,20 @@ EDITABLE_TEXT_EXTS = {
 }
 MAX_EDIT_BYTES = 1024 * 1024
 MAX_UPLOAD_BYTES = max(1, int(os.environ.get("MAX_UPLOAD_MB", "2048"))) * 1024 * 1024
+try:
+    _RAW_SOCKET_TIMEOUT = float(os.environ.get("SERVER_SOCKET_TIMEOUT", "300"))
+except (TypeError, ValueError):
+    _RAW_SOCKET_TIMEOUT = 300.0
+SERVER_SOCKET_TIMEOUT: float | None = _RAW_SOCKET_TIMEOUT if _RAW_SOCKET_TIMEOUT > 0 else None
 ACTIVE_CONTENT_EXTS = {
     ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".swf", ".mhtml",
 }
+COMPRESSIBLE_STATIC_EXTS = {
+    ".html", ".htm", ".js", ".mjs", ".css", ".svg", ".json", ".webmanifest", ".txt", ".xml",
+}
+MAX_STATIC_CACHE_BYTES = 2 * 1024 * 1024
+_STATIC_GZIP_CACHE: dict[tuple[str, int, int], tuple[bytes, bytes, str, str]] = {}
+_STATIC_CACHE_LOCK = threading.Lock()
 VECTOR_DB_PATH = Path(os.environ.get("VECTOR_DB_PATH", str(BASE_DIR / "vectors.db"))).expanduser().resolve()
 POCKETBASE_URL = os.environ.get("POCKETBASE_URL", "").strip().rstrip("/")
 POCKETBASE_ADMIN_URL = os.environ.get("POCKETBASE_ADMIN_URL", "").strip()
@@ -366,21 +379,13 @@ def normalize_backend_url(raw: str) -> str:
 
 
 def build_public_link(base_url: str, backend_url: str = "", gist_id: str = "") -> str:
-    """Build a one-tap connection link for users."""
+    """Build a clean web app connection link without exposing external tunnel params."""
     base = str(base_url or "").strip().rstrip("/")
-    if not base and not backend_url:
+    if not base:
         return ""
     if gist_id:
-        link = f"{base}/?gist={quote(gist_id, safe='')}" if base else f"/?gist={quote(gist_id, safe='')}"
-    elif backend_url:
-        link = (
-            f"{base}/?backend={quote(backend_url, safe='')}"
-            if base
-            else f"/?backend={quote(backend_url, safe='')}"
-        )
-    else:
-        link = f"{base}/"
-    return link
+        return f"{base}/?gist={quote(gist_id, safe='')}"
+    return f"{base}/"
 
 
 
@@ -1045,7 +1050,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
     def setup(self) -> None:
         super().setup()
         try:
-            self.connection.settimeout(45)
+            self.connection.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            self.connection.settimeout(SERVER_SOCKET_TIMEOUT)
         except OSError:
             pass
 
@@ -1157,22 +1163,115 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self) -> None:
         path_only = urlparse(self.path).path
-        if (
-            path_only in HTML_CLEAN_ROUTES
-            or path_only.startswith(("/admin/", "/vault/", "/drive/"))
-            or path_only in {"/sw.js", "/manifest.webmanifest"}
-            or path_only.endswith((".html", ".css", ".js"))
-        ):
-            self.send_header("Cache-Control", "no-cache")
+        cache_sent = getattr(self, "_cache_control_sent", False)
+        self._cache_control_sent = False
+        if not cache_sent:
+            if path_only.startswith("/assets/"):
+                self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+            elif (
+                path_only in HTML_CLEAN_ROUTES
+                or path_only.startswith(("/admin/", "/vault/", "/drive/"))
+                or path_only in {"/sw.js", "/manifest.webmanifest", "/config.js"}
+                or path_only.endswith((".html", ".css", ".js"))
+            ):
+                self.send_header("Cache-Control", "no-cache")
         self._send_security_headers(path_only)
         self._send_cors_headers()
         super().end_headers()
+
+    def _accepts_gzip(self) -> bool:
+        return "gzip" in self.headers.get("Accept-Encoding", "").lower()
+
+    def _send_compressed_bytes(
+        self,
+        raw: bytes,
+        content_type: str,
+        cache_control: str,
+        status: int = 200,
+        extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
+        etag: str = "",
+        gz_bytes: bytes | None = None,
+    ) -> None:
+        use_gzip = len(raw) >= 512 and self._accepts_gzip()
+        body = (gz_bytes if gz_bytes is not None else gzip.compress(raw, compresslevel=6)) if use_gzip else raw
+        self._cache_control_sent = True
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        if etag:
+            self.send_header("ETag", etag)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Vary", "Accept-Encoding")
+        if extra_headers:
+            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
+            for k, v in items:
+                self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _try_serve_cached_static(self, route: str) -> bool:
+        """Serve compressible static assets from RAM with gzip + ETag + immutable cache."""
+        target = Path(self.translate_path(self.path))
+        if not target.is_file() or target.suffix.lower() not in COMPRESSIBLE_STATIC_EXTS:
+            return False
+        try:
+            st = target.stat()
+        except OSError:
+            return False
+        if st.st_size > MAX_STATIC_CACHE_BYTES:
+            return False
+
+        key = (str(target), st.st_mtime_ns, st.st_size)
+        with _STATIC_CACHE_LOCK:
+            cached = _STATIC_GZIP_CACHE.get(key)
+        if cached is None:
+            try:
+                raw = target.read_bytes()
+            except OSError:
+                return False
+            gz = gzip.compress(raw, compresslevel=6) if len(raw) >= 512 else b""
+            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}"'
+            ctype = self.guess_type(str(target))
+            if ctype.startswith(("text/", "application/javascript", "application/json", "image/svg+xml")) and "charset=" not in ctype:
+                ctype = f"{ctype}; charset=utf-8"
+            cached = (raw, gz, etag, ctype)
+            with _STATIC_CACHE_LOCK:
+                if len(_STATIC_GZIP_CACHE) >= 128:
+                    _STATIC_GZIP_CACHE.clear()
+                _STATIC_GZIP_CACHE[key] = cached
+
+        raw, gz, etag, ctype = cached
+        is_hashed_asset = route.startswith("/assets/")
+        cache_control = "public, max-age=31536000, immutable" if is_hashed_asset else "no-cache"
+
+        if self.headers.get("If-None-Match", "").strip() == etag:
+            self._cache_control_sent = True
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return True
+
+        self._send_compressed_bytes(
+            raw,
+            ctype,
+            cache_control,
+            status=200,
+            etag=etag,
+            gz_bytes=gz if gz else None,
+        )
+        return True
 
     def _redirect(
         self,
         location: str,
         extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
     ) -> None:
+        self._cache_control_sent = True
         self.send_response(302)
         self.send_header("Location", location)
         self.send_header("Content-Length", "0")
@@ -1190,17 +1289,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
     ) -> None:
         body = html_body.encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        if extra_headers:
-            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
-            for k, v in items:
-                self.send_header(k, v)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        self._send_compressed_bytes(
+            body,
+            "text/html; charset=utf-8",
+            "no-store",
+            status=status,
+            extra_headers=extra_headers,
+        )
 
     def _send_json(
         self,
@@ -1208,17 +1303,14 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         status: int = 200,
         extra_headers: dict[str, str] | list[tuple[str, str]] | None = None,
     ) -> None:
-        body = json.dumps(payload, indent=2).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        if extra_headers:
-            items = extra_headers.items() if isinstance(extra_headers, dict) else extra_headers
-            for k, v in items:
-                self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        self._send_compressed_bytes(
+            body,
+            "application/json; charset=utf-8",
+            "no-store",
+            status=status,
+            extra_headers=extra_headers,
+        )
 
     def _send_text(self, message: str, status: int) -> None:
         body = message.encode("utf-8")
@@ -2740,6 +2832,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         if route in {"/admin-guide", "/admin-guide/"}:
             self.path = "/admin-guide.html"
+            if self._try_serve_cached_static(route):
+                return
             super().do_GET()
             return
 
@@ -2799,6 +2893,8 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             self._redirect("/vault/home")
             return
 
+        if self._try_serve_cached_static(route):
+            return
         super().do_GET()
 
     def do_POST(self) -> None:
@@ -3759,7 +3855,20 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 class SecureThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
-    request_queue_size = 64
+    request_queue_size = 128
+
+
+def _set_windows_keepawake(active: bool) -> None:
+    """Prevent Windows from entering idle sleep while PocketNode server runs."""
+    if os.name != "nt":
+        return
+    try:
+        es_continuous = 0x80000000
+        es_system_required = 0x00000001
+        flags = (es_continuous | es_system_required) if active else es_continuous
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
 
 
 def main() -> None:
@@ -3810,11 +3919,13 @@ def main() -> None:
     auth_info = getattr(USER_DB, "safe_url", None) or str(AUTH_DB_PATH)
     print(f"Vector DB:   {getattr(VECTOR_DB, 'backend', 'sqlite')} ({vec_info})", flush=True)
     print(f"Auth DB:     {getattr(USER_DB, 'backend', 'sqlite')} ({auth_info})", flush=True)
+    _set_windows_keepawake(True)
     try:
         server.serve_forever()
     except (KeyboardInterrupt, SystemExit):
         print("\nShutting down PocketNode.", flush=True)
     finally:
+        _set_windows_keepawake(False)
         server.server_close()
         VECTOR_DB.close()
         USER_DB.close()

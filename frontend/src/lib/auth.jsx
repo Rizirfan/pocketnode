@@ -87,32 +87,45 @@ export async function resolveDiscoveryBackend() {
   const gistId = (cfg?.DISCOVERY_GIST_ID || "").trim();
   if (!gistId) return cached?.url || "";
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
-      cache: "no-store",
-      headers: { Accept: "application/vnd.github+json" },
-      signal: controller.signal,
-    });
-    if (!res.ok) return cached?.url || "";
-    const data = await res.json();
-    const content = data?.files?.["pocketnode.json"]?.content;
-    if (!content) return cached?.url || "";
-    const parsed = JSON.parse(content);
-    const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
-    if (!isValidDiscoveredUrl(url)) return cached?.url || "";
+  const fetchFreshGistUrl = async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
     try {
-      localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
+      const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+        cache: "no-store",
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) return "";
+      const data = await res.json();
+      const content = data?.files?.["pocketnode.json"]?.content;
+      if (!content) return "";
+      const parsed = JSON.parse(content);
+      const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
+      if (!isValidDiscoveredUrl(url)) return "";
+      try {
+        localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
+      } catch {
+        /* storage unavailable */
+      }
+      if (cached?.url !== url && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("pn:backend-updated", { detail: url }));
+      }
+      return url;
     } catch {
-      /* storage unavailable */
+      return "";
+    } finally {
+      clearTimeout(timer);
     }
-    return url;
-  } catch {
-    return cached?.url || "";
-  } finally {
-    clearTimeout(timer);
+  };
+
+  if (cached?.url) {
+    // Render immediately using the cached URL and revalidate Gist in the background.
+    fetchFreshGistUrl();
+    return cached.url;
   }
+
+  return (await fetchFreshGistUrl()) || "";
 }
 
 export function getCookie(name) {
@@ -221,6 +234,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [state, setState] = useState({
     loading: true,
+    serverOnline: null,
     authenticated: false,
     user: null,
     role: null,
@@ -234,6 +248,7 @@ export function AuthProvider({ children }) {
       const data = await apiJson("/api/auth/me");
       setState({
         loading: false,
+        serverOnline: true,
         authenticated: Boolean(data.authenticated),
         user: data.user || null,
         role: data.role || null,
@@ -245,6 +260,7 @@ export function AuthProvider({ children }) {
     } catch {
       setState({
         loading: false,
+        serverOnline: false,
         authenticated: false,
         user: null,
         role: null,
@@ -258,6 +274,9 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     refresh();
+    const onBackendUpdated = () => refresh();
+    window.addEventListener("pn:backend-updated", onBackendUpdated);
+    return () => window.removeEventListener("pn:backend-updated", onBackendUpdated);
   }, [refresh]);
 
   const login = useCallback(

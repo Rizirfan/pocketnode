@@ -1,4 +1,4 @@
-const CACHE_NAME = "pocketnode-pwa-v2";
+const CACHE_NAME = "pocketnode-pwa-v3";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -39,6 +39,22 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/pb/") ||
     url.pathname === "/config.js"
   ) {
+    return;
+  }
+
+  if (url.pathname.startsWith("/assets/")) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok && res.type === "basic") {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
     return;
   }
 

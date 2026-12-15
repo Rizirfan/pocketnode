@@ -1,6 +1,7 @@
 """Process supervisor that runs server.py and auto-updates from Git."""
 
 import base64
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -204,7 +205,13 @@ def resolve_tunnel_command(mode: str, port: int) -> tuple[str, list[str], re.Pat
                     "-o",
                     "StrictHostKeyChecking=accept-new",
                     "-o",
-                    "ServerAliveInterval=30",
+                    "ConnectTimeout=15",
+                    "-o",
+                    "TCPKeepAlive=yes",
+                    "-o",
+                    "ServerAliveInterval=15",
+                    "-o",
+                    "ServerAliveCountMax=4",
                     "-o",
                     "ExitOnForwardFailure=yes",
                     "-R",
@@ -522,9 +529,7 @@ def print_tunnel_banner(
     print(f"[Tunnel] Mobile backend LIVE via {provider} (100% free)", flush=True)
     print(f"[Tunnel] Backend URL:  {url}", flush=True)
     if frontend_url:
-        print(f"[Tunnel] Open Web App: {frontend_url}/?backend={quote(url, safe='')}", flush=True)
-    else:
-        print(f"[Tunnel] Query param:  ?backend={quote(url, safe='')}", flush=True)
+        print(f"[Tunnel] Open Web App: {frontend_url}", flush=True)
     print("[Tunnel] Running live — leave this terminal open (Ctrl+C to stop).", flush=True)
     print("============================================================", flush=True)
     print("", flush=True)
@@ -675,6 +680,19 @@ def _wait_for_local_port(port: int, timeout_s: float = 4.0) -> None:
             time.sleep(0.2)
 
 
+def _set_windows_keepawake(active: bool) -> None:
+    """Prevent Windows from entering idle sleep while PocketNode is serving."""
+    if os.name != "nt":
+        return
+    try:
+        es_continuous = 0x80000000
+        es_system_required = 0x00000001
+        flags = (es_continuous | es_system_required) if active else es_continuous
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
+    except Exception:
+        pass
+
+
 def main() -> None:
     load_dotenv(ENV_FILE)
 
@@ -749,6 +767,7 @@ def main() -> None:
         f"interval={interval}s, target={remote}/{branch})",
         flush=True,
     )
+    _set_windows_keepawake(True)
     pb_proc = spawn_pocketbase()
     server_proc = spawn_server()
     tunnel_proc = spawn_tunnel()
@@ -766,16 +785,16 @@ def main() -> None:
 
             if server_proc.poll() is not None and not stopping:
                 code = server_proc.returncode
-                print(f"[Supervisor] server.py exited with code {code}; restarting in 3s...", flush=True)
-                time.sleep(3)
+                print(f"[Supervisor] server.py exited with code {code}; restarting in 2s...", flush=True)
+                time.sleep(2)
                 if not stopping:
                     server_proc = spawn_server()
                     last_check = time.monotonic()
                 continue
 
             if tunnel_proc is not None and tunnel_proc.poll() is not None and not stopping:
-                print(f"[Tunnel] Exited with code {tunnel_proc.returncode}; restarting in 5s...", flush=True)
-                time.sleep(5)
+                print(f"[Tunnel] Exited with code {tunnel_proc.returncode}; restarting in 2s...", flush=True)
+                time.sleep(2)
                 if not stopping:
                     tunnel_proc = spawn_tunnel()
 
@@ -793,6 +812,7 @@ def main() -> None:
                         os.execv(sys.executable, [sys.executable, "-u", str(SUPERVISOR_SCRIPT)])
                     server_proc = spawn_server()
     finally:
+        _set_windows_keepawake(False)
         stop_process(tunnel_proc)
         stop_process(server_proc)
         stop_process(pb_proc)

@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { CloudLogo } from "@/components/BrandLogo";
-import { apiJson, getBackendBase, useAuth } from "@/lib/auth";
+import { getBackendBase, useAuth } from "@/lib/auth";
 import { usePwa } from "@/lib/pwa";
 import { useToast } from "@/lib/toast";
 
@@ -31,7 +31,7 @@ function asSentence(message) {
 export function AuthPage({ adminMode = false }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { authenticated, isAdmin, loading, allowRegistration, login, register } = useAuth();
+  const { authenticated, isAdmin, loading, serverOnline, allowRegistration, login, register } = useAuth();
   const { isStandalone, promptInstall } = usePwa();
   const { showToast } = useToast();
 
@@ -47,23 +47,8 @@ export function AuthPage({ adminMode = false }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
-  const [serverOnline, setServerOnline] = useState(null);
   const [showServerCfg, setShowServerCfg] = useState(false);
   const [backendInput, setBackendInput] = useState(() => getBackendBase());
-
-  useEffect(() => {
-    let active = true;
-    apiJson("/api/status")
-      .then((d) => {
-        if (active) setServerOnline(d?.status === "online");
-      })
-      .catch(() => {
-        if (active) setServerOnline(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!loading && tab === "register" && !allowRegistration) {

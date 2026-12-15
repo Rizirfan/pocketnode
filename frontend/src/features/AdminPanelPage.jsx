@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
@@ -57,6 +57,22 @@ export function AdminPanelPage() {
   const { showToast } = useToast();
   const { resolved: resolvedTheme } = useTheme();
   const navigate = useNavigate();
+
+  // Admin defaults to light always (minimal, Apple-like), independent of
+  // the app appearance setting. Restores the user's theme on exit.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("dark");
+    root.style.colorScheme = "light";
+    return () => {
+      if (resolvedTheme === "dark") {
+        root.classList.add("dark");
+        root.style.colorScheme = "dark";
+      } else {
+        root.style.colorScheme = "light";
+      }
+    };
+  }, [resolvedTheme]);
   const uploadRef = useRef(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -423,13 +439,13 @@ export function AdminPanelPage() {
   return (
     <>
     <AppShell
-      theme={themeForMode(resolvedTheme, "admin")}
+      theme={themeForMode("light", "admin")}
       onBrandClick={() => handleSelectNav("Dashboard")}
       navItems={ADMIN_NAV}
       activeNav={activeNav}
       onSelectNav={handleSelectNav}
       secondaryLinks={[
-        { label: "Cloud Drive", path: "/vault/home", icon: Folder, accentColor: themeForMode(resolvedTheme, "cloud").accent },
+        { label: "Cloud Drive", path: "/vault/home", icon: Folder, accentColor: themeForMode("light", "cloud").accent },
       ]}
       storage={storage}
       searchQuery={searchQuery}
@@ -470,17 +486,12 @@ export function AdminPanelPage() {
                 <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
                 <span>Online</span>
               </div>
-              <div className="text-[12px] text-gray-500 mt-0.5">
-                {server
-                  ? `${server.system}, ${server.hostname} (${server.arch})`
-                  : "PocketNode Host"}
-              </div>
             </div>
           </div>
 
           {loading ? (
             <div className="py-16 text-center text-[14px] text-gray-500">
-              Loading server telemetry...
+              Loading...
             </div>
           ) : activeNav === "Dashboard" ? (
             <>
@@ -607,15 +618,12 @@ export function AdminPanelPage() {
                           <div className="text-[15px] font-semibold text-gray-900 truncate">
                             Media Indexer
                           </div>
-                          <div className="text-[13px] text-gray-500 truncate">
-                            {library?.index?.scanning ? "Scanning files..." : "PocketNode Index"}
-                          </div>
                         </div>
                       </div>
                       <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 shrink-0">
                         <div className="flex items-center gap-2 text-[13.5px] sm:text-[14px] font-medium text-gray-800">
                           <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A]" />
-                          <span>{library?.total || 0} indexed</span>
+                          <span>{library?.index?.scanning ? "Scanning" : `${library?.total || 0} indexed`}</span>
                         </div>
                         <button
                           type="button"
@@ -635,9 +643,6 @@ export function AdminPanelPage() {
                         <div className="min-w-0">
                           <div className="text-[15px] font-semibold text-gray-900 truncate">
                             Cloud Drive &amp; Cache
-                          </div>
-                          <div className="text-[13px] text-gray-500 truncate">
-                            FFmpeg: {server?.ffmpeg ? "Available" : "Direct stream"}
                           </div>
                         </div>
                       </div>
@@ -744,19 +749,10 @@ export function AdminPanelPage() {
 
               {/* Row 4: User Access Policy Control */}
               <div className="mt-6 bg-white border border-gray-200 shadow-xs rounded-2xl p-4 sm:p-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
-                  <div>
-                    <h2 className="text-[17px] font-semibold text-gray-900">
-                      User Access Policy (Cloud Drive)
-                    </h2>
-                    <p className="text-[13px] text-gray-500 mt-0.5">
-                      Standard users have full Drive access by default. Toggle each permission below to restrict what users can do.
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-slate-100 text-slate-700 text-[12px] font-semibold self-start sm:self-auto">
-                    <Lock className="w-3.5 h-3.5 text-[#1A73E8]" />
-                    <span>Cloud Drive Policy</span>
-                  </span>
+                <div className="mb-5">
+                  <h2 className="text-[17px] font-semibold text-gray-900">
+                    User Access Policy (Cloud Drive)
+                  </h2>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -764,19 +760,16 @@ export function AdminPanelPage() {
                     {
                       key: "read",
                       title: "Read",
-                      desc: "Browse folders, preview & download files",
                       icon: Eye,
                     },
                     {
                       key: "write",
                       title: "Write",
-                      desc: "Upload new files & create folders",
                       icon: FilePlus2,
                     },
                     {
                       key: "update",
                       title: "Update",
-                      desc: "Rename, move, star & delete items",
                       icon: Pencil,
                     },
                   ].map((perm) => {
@@ -807,7 +800,6 @@ export function AdminPanelPage() {
                             <div className="text-[14.5px] font-semibold text-gray-900">
                               {perm.title}
                             </div>
-                            <div className="text-[12px] text-gray-500 leading-snug">{perm.desc}</div>
                           </div>
                         </div>
                         <span
@@ -840,9 +832,6 @@ export function AdminPanelPage() {
                       <h2 className="text-[16px] font-semibold text-gray-900">
                         Create User ID &amp; Password
                       </h2>
-                      <p className="text-[12.5px] text-gray-500">
-                        Only administrators can provision new accounts when public sign-up is off.
-                      </p>
                     </div>
                   </div>
                   <span
@@ -977,9 +966,6 @@ export function AdminPanelPage() {
                 <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center justify-between">
                   <div className="min-w-0">
                     <h2 className="text-[17px] font-semibold text-gray-900">Registered Accounts</h2>
-                    <p className="text-[13px] text-gray-500 truncate">
-                      Primary .env admin: <span className="font-medium">{overview?.primary_admin}</span>
-                    </p>
                   </div>
                 </div>
               {usersList.length === 0 ? (
@@ -1155,9 +1141,6 @@ export function AdminPanelPage() {
                     <h3 className="text-[16px] font-semibold text-gray-900">
                       Publish Server URL
                     </h3>
-                    <p className="text-[13px] text-gray-500">
-                      Update `public/config.js` and configured Gist discovery URL
-                    </p>
                   </div>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1184,9 +1167,6 @@ export function AdminPanelPage() {
                   <div className="min-w-0">
                     <div className="text-[15px] font-semibold text-gray-900">
                       Offline Admin Guide
-                    </div>
-                    <div className="text-[13px] text-gray-500">
-                      Termux, LAN, and hotspot troubleshooting guide
                     </div>
                   </div>
                 </div>
