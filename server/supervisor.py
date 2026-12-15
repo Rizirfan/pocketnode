@@ -28,7 +28,9 @@ TUNNEL_URL_FILE = BASE_DIR / ".tunnel_url"
 CONFIG_JS_FILE = BASE_DIR / "public" / "config.js"
 
 CLOUDFLARE_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
-LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+\.(?:lhr\.life|localhost\.run)")
+# Assigned tunnels look like https://<id>.lhr.life or https://<id>.app.lhr.life
+# (and historically https://<id>.localhost.run) — allow the extra label.
+LOCALHOST_RUN_URL_RE = re.compile(r"https://[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)?\.(?:lhr\.life|localhost\.run)")
 # Generic hosts mentioned in the localhost.run SSH banner text. These are
 # NOT the assigned tunnel URL and must never be published to discovery.
 NON_TUNNEL_HOSTS = {"admin.localhost.run", "www.localhost.run"}
