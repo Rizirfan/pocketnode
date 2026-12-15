@@ -84,8 +84,26 @@ export async function resolveDiscoveryBackend() {
   if (configured) return configured;
 
   const cached = readDiscoveredBackend();
-  const gistId = (cfg?.DISCOVERY_GIST_ID || "").trim();
+  let gistParam = "";
+  try {
+    gistParam = (new URLSearchParams(window.location.search).get("gist") || "").trim();
+  } catch {
+    /* ignore */
+  }
+  const gistId = gistParam || (cfg?.DISCOVERY_GIST_ID || "").trim();
   if (!gistId) return cached?.url || "";
+
+  const saveAndNotify = (url) => {
+    try {
+      localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
+    } catch {
+      /* storage unavailable */
+    }
+    if (cached?.url !== url && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("pn:backend-updated", { detail: url }));
+    }
+    return url;
+  };
 
   const fetchFreshGistUrl = async () => {
     const controller = new AbortController();
@@ -96,22 +114,25 @@ export async function resolveDiscoveryBackend() {
         headers: { Accept: "application/vnd.github+json" },
         signal: controller.signal,
       });
-      if (!res.ok) return "";
-      const data = await res.json();
-      const content = data?.files?.["pocketnode.json"]?.content;
-      if (!content) return "";
-      const parsed = JSON.parse(content);
-      const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
-      if (!isValidDiscoveredUrl(url)) return "";
-      try {
-        localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
-      } catch {
-        /* storage unavailable */
+      if (res.ok) {
+        const data = await res.json();
+        const content = data?.files?.["pocketnode.json"]?.content;
+        if (content) {
+          const parsed = JSON.parse(content);
+          const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
+          if (isValidDiscoveredUrl(url)) return saveAndNotify(url);
+        }
       }
-      if (cached?.url !== url && typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("pn:backend-updated", { detail: url }));
-      }
-      return url;
+      // Fallback to raw gist URL if GitHub API rate-limits unauthenticated visitors.
+      const rawRes = await fetch(
+        `https://gist.githubusercontent.com/raw/${encodeURIComponent(gistId)}/pocketnode.json?t=${Date.now()}`,
+        { cache: "no-store", signal: controller.signal },
+      );
+      if (!rawRes.ok) return "";
+      const rawParsed = await rawRes.json();
+      const rawUrl = String(rawParsed?.backend_url || "").trim().replace(/\/+$/, "");
+      if (!isValidDiscoveredUrl(rawUrl)) return "";
+      return saveAndNotify(rawUrl);
     } catch {
       return "";
     } finally {
