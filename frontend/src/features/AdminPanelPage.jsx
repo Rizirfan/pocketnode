@@ -1188,10 +1188,10 @@ export function AdminPanelPage() {
       onClick={() => uploadRef.current?.click()}
       aria-label="Upload files"
       title="Upload files"
-      style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }}
-      className="fixed right-4 z-40 lg:hidden grid place-items-center w-14 h-14 rounded-full bg-white hover:bg-gray-50 active:scale-95 text-gray-900 border border-gray-200/90 shadow-lg shadow-black/15 cursor-pointer"
+      style={{ bottom: "calc(5.35rem + env(safe-area-inset-bottom, 0px))" }}
+      className="fixed right-4 z-40 lg:hidden grid place-items-center w-16 h-16 rounded-full bg-white hover:bg-gray-50 active:scale-95 text-gray-900 border border-gray-200/90 shadow-lg shadow-black/15 cursor-pointer"
     >
-      <Plus className="w-6 h-6" />
+      <Plus className="w-7 h-7" />
     </button>
     </>
   );

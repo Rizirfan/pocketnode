@@ -221,18 +221,18 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="lg:hidden w-10 h-10 inline-flex items-center justify-center rounded-full shrink-0 text-gray-700 hover:bg-gray-200/60 cursor-pointer"
+              className="lg:hidden w-11 h-11 inline-flex items-center justify-center rounded-full shrink-0 text-gray-700 hover:bg-gray-200/60 cursor-pointer"
               aria-label="Open menu"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-6 h-6" />
             </button>
             <button
               type="button"
               onClick={onBrandClick}
-              className="lg:hidden h-10 flex items-center gap-2 min-w-0 px-1 cursor-pointer"
+              className="lg:hidden h-11 flex items-center gap-2 min-w-0 px-1 cursor-pointer"
             >
-              <CloudLogo className="w-7 h-6 shrink-0" />
-              <span className="font-semibold text-[18px] tracking-tight text-[#111827] truncate">
+              <CloudLogo className="w-8 h-7 shrink-0" />
+              <span className="font-semibold text-[19px] tracking-tight text-[#111827] truncate">
                 PocketNode
               </span>
             </button>
@@ -267,10 +267,10 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setMobileSearchOpen((v) => !v)}
-              className="sm:hidden w-10 h-10 inline-flex items-center justify-center rounded-full shrink-0 text-gray-600 hover:bg-gray-200/60 cursor-pointer"
+              className="sm:hidden w-11 h-11 inline-flex items-center justify-center rounded-full shrink-0 text-gray-600 hover:bg-gray-200/60 cursor-pointer"
               aria-label="Search"
             >
-              <Search className="w-5 h-5" />
+              <Search className="w-6 h-6" />
             </button>
 
             <button
@@ -316,7 +316,7 @@ export function AppShell({
         {/* Main White Rounded Surface */}
         <div className="flex-1 min-h-0 px-0 sm:px-4 sm:pb-4 lg:pr-6 flex flex-col">
           <div id="pn-scroll-container" className="flex-1 min-h-0 bg-white sm:rounded-2xl border-t sm:border border-gray-200/80 shadow-xs overflow-y-auto overscroll-y-contain">
-            <main ref={mainRef} className="px-4 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-8 max-w-[1400px] w-full mx-auto">
+            <main ref={mainRef} className="px-4 sm:px-6 py-4 sm:py-5 pb-28 lg:pb-8 max-w-[1400px] w-full mx-auto">
               {children}
             </main>
           </div>

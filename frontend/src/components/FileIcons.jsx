@@ -10,7 +10,7 @@ export function FileTypeIcon({ file, size = "md" }) {
     setImgFailed(false);
   }, [file?.path, file?.modified]);
 
-  const dim = size === "lg" ? "w-11 h-11" : size === "sm" ? "w-6 h-6" : "w-7 h-7";
+  const dim = size === "lg" ? "w-12 h-12" : size === "sm" ? "w-7 h-7" : "w-9 h-9 md:w-8 md:h-8";
   const name = (file?.name || "").toLowerCase();
 
   if (file?.isDir || file?.kind === "folder") {

@@ -20,7 +20,7 @@ export function MobileTabBar({ items = [], ariaLabel = "Mobile Navigation" }) {
       style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
     >
       <div
-        className="w-full rounded-t-[20px] border-t border-gray-200/80 bg-white/95 backdrop-blur-xl shadow-[0_-8px_30px_rgba(17,24,39,0.08)] px-2 pt-1.5 pb-1 grid gap-1"
+        className="w-full rounded-t-[22px] border-t border-gray-200 bg-white/95 backdrop-blur-xl shadow-[0_-8px_30px_rgba(17,24,39,0.08)] px-2 pt-2 pb-1.5 grid gap-1"
         style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
       >
         {items.map((item) => {
@@ -30,30 +30,30 @@ export function MobileTabBar({ items = [], ariaLabel = "Mobile Navigation" }) {
               key={item.id || item.path}
               to={item.path}
               className={({ isActive }) =>
-                `min-h-[52px] flex flex-col items-center justify-center gap-0.5 py-1 px-1 cursor-pointer transition-all duration-200 active:scale-[0.97] ${
+                `min-h-[64px] flex flex-col items-center justify-center gap-1 py-1.5 px-1.5 cursor-pointer transition-all duration-200 active:scale-[0.97] ${
                   isActive ? "text-gray-900" : "text-gray-500 active:text-gray-900"
                 }`
               }
             >
               {({ isActive }) => (
                 <>
-                  {/* Active indicator pill: clean white capsule around the icon only */}
+                  {/* Active indicator pill: clean neutral capsule on white bar */}
                   <span
-                    className={`pn-active-pill w-16 max-w-full h-8 rounded-[9999px] flex items-center justify-center transition-colors duration-200 ${
+                    className={`pn-active-pill w-[68px] max-w-full h-9 rounded-[9999px] flex items-center justify-center transition-colors duration-200 ${
                       isActive
-                        ? "pn-pill-active bg-white border border-gray-200/80 shadow-xs"
+                        ? "pn-pill-active bg-gray-100 border border-gray-200/90 shadow-xs"
                         : "bg-transparent"
                     }`}
                   >
                     <Icon
-                      className={`w-5 h-5 shrink-0 transition-transform duration-200 ${
+                      className={`w-6 h-6 shrink-0 transition-transform duration-200 ${
                         isActive ? "scale-110" : "scale-100"
                       }`}
-                      strokeWidth={isActive ? 2.2 : 1.9}
+                      strokeWidth={isActive ? 2.25 : 1.9}
                     />
                   </span>
                   <span
-                    className={`max-w-full truncate px-1 text-[10px] leading-3 tracking-tight transition-all duration-200 ${
+                    className={`max-w-full truncate px-1 text-[11.5px] leading-4 tracking-tight transition-all duration-200 ${
                       isActive ? "font-semibold translate-y-0 opacity-100" : "font-medium"
                     }`}
                   >

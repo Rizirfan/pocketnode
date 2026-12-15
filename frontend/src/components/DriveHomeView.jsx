@@ -52,13 +52,13 @@ function FileRows({ items = [], favoritePaths, onOpenItem, onContextMenu, onTouc
               onTouchMove={onTouchMove}
               onTouchEnd={onTouchEnd}
               onTouchCancel={onTouchEnd}
-              className="group grid grid-cols-12 items-center px-2 sm:px-3 py-2.5 md:py-3 rounded-lg transition-colors cursor-pointer select-none hover:bg-[#F3F6FC]"
+              className="group grid grid-cols-12 items-center px-2.5 sm:px-3 py-3.5 md:py-3 rounded-lg transition-colors cursor-pointer select-none hover:bg-[#F3F6FC]"
             >
               <div className="col-span-11 md:col-span-6 flex items-center gap-3 min-w-0 pr-2">
                 <FileTypeIcon file={item} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-[14px] font-medium text-gray-900 truncate">{item.name}</span>
+                    <span className="text-[15px] md:text-[14px] font-medium text-gray-900 truncate">{item.name}</span>
                     {isStarred && <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />}
                   </div>
                   <div className="md:hidden text-[12px] text-gray-500 truncate mt-0.5">
@@ -236,11 +236,11 @@ export function DriveHomeView({
                     onTouchMove={onTouchMove}
                     onTouchEnd={onTouchEnd}
                     onTouchCancel={onTouchEnd}
-                    className="flex items-center gap-3 rounded-2xl border border-gray-200/80 bg-[#F8FAFD] hover:bg-[#EDF2FA] px-3.5 py-3 text-left cursor-pointer transition min-w-0"
+                    className="flex items-center gap-3.5 rounded-2xl border border-gray-200/80 bg-[#F8FAFD] hover:bg-[#EDF2FA] px-4 py-3.5 text-left cursor-pointer transition min-w-0"
                   >
-                    <Folder className="w-7 h-7 text-[#1A73E8] shrink-0" fill="#1A73E8" />
+                    <Folder className="w-8 h-8 text-[#1A73E8] shrink-0" fill="#1A73E8" />
                     <span className="min-w-0">
-                      <span className="block text-[14px] font-medium text-gray-900 truncate">{folder.name}</span>
+                      <span className="block text-[15px] font-medium text-gray-900 truncate">{folder.name}</span>
                       <span className="block text-[11.5px] text-gray-500">{folder.modified ? formatRelativeTime(folder.modified) : "Folder"}</span>
                     </span>
                   </button>

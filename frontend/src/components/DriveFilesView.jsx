@@ -33,7 +33,7 @@ function GridFileVisual({ item }) {
 
   if (!failed && item.kind === "image") {
     return (
-      <div className="w-full h-28 rounded-xl overflow-hidden bg-gray-100 border border-gray-100 relative">
+      <div className="w-full h-36 sm:h-32 rounded-xl overflow-hidden bg-gray-100 border border-gray-100 relative">
         <img
           src={useFallback ? mediaUrl(item.path) : thumbUrl(item.path, 480, item.modified)}
           alt={item.name}
@@ -49,7 +49,7 @@ function GridFileVisual({ item }) {
   }
 
   return (
-    <div className="w-full h-28 rounded-xl bg-[#F8FAFD] border border-gray-100 flex items-center justify-center">
+    <div className="w-full h-36 sm:h-32 rounded-xl bg-[#F8FAFD] border border-gray-100 flex items-center justify-center">
       <FileTypeIcon file={item} size="lg" />
     </div>
   );
@@ -510,7 +510,7 @@ export function DriveFilesView({
                   onTouchMove={onTouchMove}
                   onTouchEnd={onTouchEnd}
                   onTouchCancel={onTouchEnd}
-                  className={`group grid grid-cols-12 items-center px-2 sm:px-3 py-2.5 md:py-3 rounded-lg transition-colors cursor-pointer select-none ${
+                  className={`group grid grid-cols-12 items-center px-2.5 sm:px-3 py-3.5 md:py-3 rounded-lg transition-colors cursor-pointer select-none ${
                     selected ? "bg-[#E8F0FE]/60" : "hover:bg-[#F3F6FC]"
                   }`}
                 >
@@ -539,7 +539,7 @@ export function DriveFilesView({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="text-[14px] font-medium text-gray-900 truncate">
+                        <span className="text-[15px] md:text-[14px] font-medium text-gray-900 truncate">
                           {item.name}
                         </span>
                         {isStarred && (
