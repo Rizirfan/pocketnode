@@ -50,6 +50,23 @@ export function getBackendBase() {
  * Manual backend URL (Server dialog) and baked BACKEND_URL config win.
  */
 export async function resolveDiscoveryBackend() {
+  // ?backend=<url> deep link (printed by the supervisor banner): wins over
+  // everything and is saved as the manual backend override.
+  try {
+    const param = (new URLSearchParams(window.location.search).get("backend") || "")
+      .trim()
+      .replace(/\/+$/, "");
+    if (/^https?:\/\//i.test(param)) {
+      try {
+        localStorage.setItem(BACKEND_KEY, param);
+      } catch {
+        /* storage unavailable */
+      }
+      return param;
+    }
+  } catch {
+    /* no URL search available */
+  }
   const saved = (localStorage.getItem(BACKEND_KEY) || "").trim();
   if (saved) return saved;
   const cfg = typeof window !== "undefined" ? window.POCKETNODE_CONFIG : null;
