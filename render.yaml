@@ -2,7 +2,7 @@ services:
   - type: web
     name: pocketnode-frontend
     runtime: static
-    buildCommand: npm --prefix frontend ci && npm --prefix frontend run build:render
+    buildCommand: cd frontend && npm ci && npm run build:render
     staticPublishPath: ./frontend/dist
     envVars:
       - key: BACKEND_URL

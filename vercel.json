@@ -1,7 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm --prefix frontend ci && npm --prefix frontend run build && cp public/config.js frontend/dist/config.js",
+  "installCommand": "cd frontend && npm ci",
+  "buildCommand": "cd frontend && npm run build:render",
   "outputDirectory": "frontend/dist",
   "rewrites": [
     { "source": "/admin-guide", "destination": "/admin-guide.html" },
