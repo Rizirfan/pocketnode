@@ -2,11 +2,7 @@ services:
   - type: web
     name: pocketnode-frontend
     runtime: static
-    buildCommand: |
-      npm --prefix frontend ci && npm --prefix frontend run build
-      if [ -n "${BACKEND_URL:-}" ] || [ -n "${DISCOVERY_GIST_ID:-}" ]; then
-        node -e 'const fs = require("fs"); const cfg = { BACKEND_URL: (process.env.BACKEND_URL || "").trim(), DISCOVERY_GIST_ID: (process.env.DISCOVERY_GIST_ID || "").trim() }; fs.writeFileSync("frontend/dist/config.js", "window.POCKETNODE_CONFIG = " + JSON.stringify(cfg) + ";\n");'
-      fi
+    buildCommand: npm --prefix frontend ci && npm --prefix frontend run build:render
     staticPublishPath: ./frontend/dist
     envVars:
       - key: BACKEND_URL
