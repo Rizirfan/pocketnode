@@ -16,12 +16,22 @@ export function setAuthToken(token) {
 }
 
 const DISCOVERED_KEY = "pn_discovered_backend";
-const DISCOVERY_CACHE_MS = 6 * 60 * 60 * 1000;
+const NON_TUNNEL_HOSTS = new Set(["admin.localhost.run", "www.localhost.run"]);
+
+function isValidDiscoveredUrl(url) {
+  if (typeof url !== "string" || !/^https?:\/\//i.test(url.trim())) return false;
+  try {
+    const host = new URL(url.trim()).hostname.toLowerCase();
+    return Boolean(host) && !NON_TUNNEL_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
 
 function readDiscoveredBackend() {
   try {
     const raw = JSON.parse(localStorage.getItem(DISCOVERED_KEY) || "null");
-    if (raw && typeof raw.url === "string" && raw.url.trim()) {
+    if (raw && isValidDiscoveredUrl(raw.url)) {
       return { url: raw.url.trim().replace(/\/+$/, ""), ts: Number(raw.ts) || 0 };
     }
   } catch {
@@ -74,8 +84,6 @@ export async function resolveDiscoveryBackend() {
   if (configured) return configured;
 
   const cached = readDiscoveredBackend();
-  if (cached && Date.now() - cached.ts < DISCOVERY_CACHE_MS) return cached.url;
-
   const gistId = (cfg?.DISCOVERY_GIST_ID || "").trim();
   if (!gistId) return cached?.url || "";
 
@@ -83,6 +91,7 @@ export async function resolveDiscoveryBackend() {
   const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      cache: "no-store",
       headers: { Accept: "application/vnd.github+json" },
       signal: controller.signal,
     });
@@ -92,7 +101,7 @@ export async function resolveDiscoveryBackend() {
     if (!content) return cached?.url || "";
     const parsed = JSON.parse(content);
     const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(url)) return cached?.url || "";
+    if (!isValidDiscoveredUrl(url)) return cached?.url || "";
     try {
       localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
     } catch {

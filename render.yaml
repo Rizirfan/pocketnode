@@ -5,11 +5,7 @@ services:
     buildCommand: |
       npm --prefix frontend ci && npm --prefix frontend run build
       if [ -n "${BACKEND_URL:-}" ] || [ -n "${DISCOVERY_GIST_ID:-}" ]; then
-        if command -v python3 >/dev/null 2>&1; then
-          python3 -c 'import json, os; print("window.POCKETNODE_CONFIG = " + json.dumps({"BACKEND_URL": os.environ.get("BACKEND_URL", "").strip(), "DISCOVERY_GIST_ID": os.environ.get("DISCOVERY_GIST_ID", "").strip()}) + ";")' > frontend/dist/config.js
-        else
-          printf 'window.POCKETNODE_CONFIG = { BACKEND_URL: "%s", DISCOVERY_GIST_ID: "%s" };\n' "${BACKEND_URL:-}" "${DISCOVERY_GIST_ID:-}" > frontend/dist/config.js
-        fi
+        node -e 'const fs = require("fs"); const cfg = { BACKEND_URL: (process.env.BACKEND_URL || "").trim(), DISCOVERY_GIST_ID: (process.env.DISCOVERY_GIST_ID || "").trim() }; fs.writeFileSync("frontend/dist/config.js", "window.POCKETNODE_CONFIG = " + JSON.stringify(cfg) + ";\n");'
       fi
     staticPublishPath: ./frontend/dist
     envVars:

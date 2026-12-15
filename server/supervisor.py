@@ -198,13 +198,21 @@ def resolve_tunnel_command(mode: str, port: int) -> tuple[str, list[str], re.Pat
                 "localhost.run",
                 [
                     ssh_bin,
+                    "-T",
+                    "-o",
+                    "BatchMode=yes",
                     "-o",
                     "StrictHostKeyChecking=accept-new",
                     "-o",
                     "ServerAliveInterval=30",
+                    "-o",
+                    "ExitOnForwardFailure=yes",
                     "-R",
                     f"80:127.0.0.1:{port}",
                     "nokey@localhost.run",
+                    "--",
+                    "--output",
+                    "json",
                 ],
                 LOCALHOST_RUN_URL_RE,
             )
@@ -522,6 +530,50 @@ def print_tunnel_banner(
     print("", flush=True)
 
 
+def _extract_tunnel_url(line: str, provider: str, pattern: re.Pattern[str]) -> str:
+    """Extract a valid public tunnel URL from a tunnel stdout line, or return ''."""
+    stripped = line.strip()
+    if provider == "localhost.run" and stripped.startswith("{"):
+        try:
+            event = json.loads(stripped)
+        except json.JSONDecodeError:
+            event = None
+        if isinstance(event, dict):
+            data = event.get("data")
+            address = ""
+            if isinstance(data, dict):
+                address = str(data.get("address") or "").strip()
+            if not address and event.get("type") == "run.localhost.tunnel.registered":
+                address = str(event.get("subject") or "").strip()
+            if address:
+                host = address.removeprefix("https://").removeprefix("http://").strip("/").lower()
+                if host and host not in NON_TUNNEL_HOSTS and "." in host:
+                    return f"https://{host}"
+
+    match = pattern.search(line)
+    if not match:
+        return ""
+    candidate = match.group(0)
+    if candidate.removeprefix("https://").lower() in NON_TUNNEL_HOSTS:
+        return ""
+    return candidate
+
+
+def _is_tunnel_error_line(line: str, provider: str) -> bool:
+    """Return True if a tunnel output line reports a real error rather than banner text."""
+    lower = line.lower()
+    if provider == "localhost.run":
+        if line.lstrip().startswith("{"):
+            return '"error"' in lower and '"type":"run.localhost.tunnel.notice"' not in lower
+        # Ignore the localhost.run SSH welcome banner FAQ sentence that mentions "permission denied error".
+        if "check the faq" in lower or "generating-an-ssh-key" in lower:
+            return False
+    return any(
+        needle in lower
+        for needle in ("error", "failed", "permission denied", "could not resolve", "connection refused", "timed out")
+    )
+
+
 def stream_tunnel_output(
     proc: subprocess.Popen,
     provider: str,
@@ -533,13 +585,11 @@ def stream_tunnel_output(
     announced_url = ""
     assert proc.stdout is not None
     for line in proc.stdout:
-        match = pattern.search(line)
-        if match and match.group(0).removeprefix("https://").lower() in NON_TUNNEL_HOSTS:
-            match = None
-        if match and match.group(0) != announced_url:
-            announced_url = match.group(0)
+        url = _extract_tunnel_url(line, provider, pattern)
+        if url and url != announced_url:
+            announced_url = url
             print_tunnel_banner(provider, announced_url, frontend_url, remote=remote, branch=branch)
-        elif "error" in line.lower() or "failed" in line.lower():
+        elif _is_tunnel_error_line(line, provider):
             print(f"[Tunnel:{provider}] {line.rstrip()}", flush=True)
 
 
@@ -679,6 +729,7 @@ def main() -> None:
         proc = subprocess.Popen(
             cmd,
             cwd=str(BASE_DIR),
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
