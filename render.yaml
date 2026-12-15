@@ -3,15 +3,15 @@ services:
     name: pocketnode-frontend
     runtime: static
     buildCommand: |
-      npm --prefix frontend-react ci && npm --prefix frontend-react run build
+      npm --prefix frontend ci && npm --prefix frontend run build
       if [ -n "${BACKEND_URL:-}" ] || [ -n "${DISCOVERY_GIST_ID:-}" ]; then
         if command -v python3 >/dev/null 2>&1; then
-          python3 -c 'import json, os; print("window.POCKETNODE_CONFIG = " + json.dumps({"BACKEND_URL": os.environ.get("BACKEND_URL", "").strip(), "DISCOVERY_GIST_ID": os.environ.get("DISCOVERY_GIST_ID", "").strip()}) + ";")' > frontend-react/dist/config.js
+          python3 -c 'import json, os; print("window.POCKETNODE_CONFIG = " + json.dumps({"BACKEND_URL": os.environ.get("BACKEND_URL", "").strip(), "DISCOVERY_GIST_ID": os.environ.get("DISCOVERY_GIST_ID", "").strip()}) + ";")' > frontend/dist/config.js
         else
-          printf 'window.POCKETNODE_CONFIG = { BACKEND_URL: "%s", DISCOVERY_GIST_ID: "%s" };\n' "${BACKEND_URL:-}" "${DISCOVERY_GIST_ID:-}" > frontend-react/dist/config.js
+          printf 'window.POCKETNODE_CONFIG = { BACKEND_URL: "%s", DISCOVERY_GIST_ID: "%s" };\n' "${BACKEND_URL:-}" "${DISCOVERY_GIST_ID:-}" > frontend/dist/config.js
         fi
       fi
-    staticPublishPath: ./frontend-react/dist
+    staticPublishPath: ./frontend/dist
     envVars:
       - key: BACKEND_URL
         sync: false

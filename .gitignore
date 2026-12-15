@@ -12,7 +12,7 @@ __pycache__/
 .session_secret
 cloud_policy.json
 node_modules/
-frontend-react/node_modules/
+frontend/node_modules/
 .thumbs/
 pb_data/
 pocketbase

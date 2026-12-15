@@ -31,7 +31,6 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { CloudLogo } from "@/components/BrandLogo";
 import { DriveFilesView } from "@/components/DriveFilesView";
 import { DriveHomeView } from "@/components/DriveHomeView";
 import { FileTypeIcon } from "@/components/FileIcons";
@@ -39,7 +38,7 @@ import { MobileTabBar } from "@/components/MobileTabBar";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { PhotosGallery } from "@/components/PhotosGallery";
 import { apiFetch, apiJson, mediaUrl, useAuth } from "@/lib/auth";
-import { formatBytes, formatRelativeTime, formatStorageGb } from "@/lib/format";
+import { formatBytes, formatRelativeTime } from "@/lib/format";
 import { themeForMode, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 
@@ -732,9 +731,6 @@ export function CloudDrivePage() {
     <>
       <AppShell
         theme={themeForMode(resolvedTheme, "cloud")}
-        mode="drive"
-        subtitle="Cloud Drive"
-        logo={<CloudLogo className="w-9 h-9" />}
         onBrandClick={() => handleSelectNav("Home")}
         navItems={NAV_ITEMS}
         activeNav={activeNav}
@@ -751,7 +747,6 @@ export function CloudDrivePage() {
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
         bottomBar={mobileBottomNav}
-        bottomReserveClass="pb-8 lg:pb-12"
       >
         {/* Hidden upload inputs: mounted on every page so the + button
             (and every Upload control) works everywhere, incl. Settings. */}

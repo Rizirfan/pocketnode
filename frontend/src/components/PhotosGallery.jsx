@@ -162,20 +162,17 @@ function PhotoTile({
 
 export function PhotosGallery({
   photos = [],
-  memories = [],
   totalPhotoCount = null,
   loading = false,
   loadingMore = false,
   hasMore = false,
   onLoadMore,
-  favoritePaths,
   searchQuery = "",
   canWrite = false,
   canUpdate = false,
   uploading = false,
   onUploadClick,
   onOpenPhoto,
-  onToggleFavorite,
   onBatchFavorite,
   onBatchMove,
   onBatchDelete,
@@ -242,9 +239,6 @@ export function PhotosGallery({
 
   const selectable = canUpdate && (onBatchFavorite || onBatchMove || onBatchDelete);
   const showCheckbox = selectable || selectedPaths.size > 0;
-  void memories;
-  void favoritePaths;
-  void onToggleFavorite;
 
   return (
     <div>

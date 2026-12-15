@@ -8,6 +8,9 @@ from pathlib import Path
 import sqlite3
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+
 from supervisor import load_dotenv
 from user_db import PocketBaseUserDB
 from vector_db import PocketBaseVectorDB, unpack_vector
@@ -96,7 +99,7 @@ def migrate_users(sqlite_path: Path, pb_users: PocketBaseUserDB) -> dict[str, in
 
 
 def main() -> None:
-    base_dir = Path(__file__).resolve().parent
+    base_dir = Path(__file__).resolve().parent.parent
     load_dotenv(base_dir / ".env")
 
     vec_path = Path(os.environ.get("VECTOR_DB_PATH", str(base_dir / "vectors.db"))).expanduser().resolve()

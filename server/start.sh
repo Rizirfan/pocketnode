@@ -7,7 +7,7 @@ if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock || true
 fi
 
-export HOST="${HOST:-0.0.0.0}"
+export HOST="${HOST:-127.0.0.1}"
 export PORT="${PORT:-8080}"
 
 # Stop any stale server/supervisor instances holding the port from an earlier session.

@@ -26,11 +26,10 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { CloudLogo } from "@/components/BrandLogo";
 import { FileTypeIcon } from "@/components/FileIcons";
 import { MobileTabBar } from "@/components/MobileTabBar";
 import { apiFetch, apiJson, useAuth } from "@/lib/auth";
-import { formatBytes, formatRelativeTime, formatStorageGb, formatUptime } from "@/lib/format";
+import { formatBytes, formatRelativeTime, formatStorageGb } from "@/lib/format";
 import { themeForMode, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
 
@@ -354,9 +353,6 @@ export function AdminPanelPage() {
     <>
     <AppShell
       theme={themeForMode(resolvedTheme, "admin")}
-      mode="admin"
-      subtitle="Admin Panel"
-      logo={<CloudLogo className="w-9 h-9" />}
       onBrandClick={() => handleSelectNav("Dashboard")}
       navItems={ADMIN_NAV}
       activeNav={activeNav}
@@ -365,18 +361,6 @@ export function AdminPanelPage() {
         { label: "Cloud Drive", path: "/vault/home", icon: Folder, accentColor: themeForMode(resolvedTheme, "cloud").accent },
       ]}
       storage={storage}
-      showSettingsFooter={false}
-      adminFooter={
-        <div className="px-2 py-1">
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-gray-800">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#16A34A] inline-block" />
-            <span>Server Online</span>
-          </div>
-          <div className="text-[11.5px] text-gray-500 pl-4 mt-0.5">
-            Uptime: {server ? formatUptime(server.uptime_seconds) : "-"}
-          </div>
-        </div>
-      }
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Search in admin panel..."

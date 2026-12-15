@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "buildCommand": "npm --prefix frontend-react ci && npm --prefix frontend-react run build && cp public/config.js frontend-react/dist/config.js",
-  "outputDirectory": "frontend-react/dist",
+  "buildCommand": "npm --prefix frontend ci && npm --prefix frontend run build && cp public/config.js frontend/dist/config.js",
+  "outputDirectory": "frontend/dist",
   "rewrites": [
     { "source": "/admin-guide", "destination": "/admin-guide.html" },
     { "source": "/login", "destination": "/index.html" },

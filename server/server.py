@@ -25,6 +25,8 @@ import urllib.error
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
 from discovery import publish_discovery_url
 from media_db import create_media_db
 from media_index import MediaIndexer, ensure_thumbnail
@@ -32,9 +34,9 @@ from pb_client import sanitize_pb_url
 from user_db import DuplicateUserError, create_user_db
 from vector_db import create_vector_db
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 PUBLIC_DIR = BASE_DIR / "public"
-DIST_DIR = BASE_DIR / "frontend-react" / "dist"
+DIST_DIR = BASE_DIR / "frontend" / "dist"
 ENV_FILE = BASE_DIR / ".env"
 SESSION_SECRET_FILE = BASE_DIR / ".session_secret"
 START_TIME = time.monotonic()
@@ -138,8 +140,17 @@ def ensure_auth_config() -> tuple[str, str, str]:
 
 load_dotenv(ENV_FILE)
 
-HOST = os.environ.get("HOST", "0.0.0.0")
-PORT = int(os.environ.get("PORT", "8080"))
+# Security-first bind: loopback only on the specific app port (8080).
+# Public access goes through the tunnel (cloudflared / localhost.run),
+# which forwards to 127.0.0.1:PORT. Set HOST=0.0.0.0 in .env only for a
+# trusted LAN or a cloud platform that routes to a non-loopback bind.
+HOST = os.environ.get("HOST", "127.0.0.1").strip() or "127.0.0.1"
+try:
+    PORT = int(os.environ.get("PORT", "8080"))
+except (TypeError, ValueError):
+    PORT = 8080
+if not 1 <= PORT <= 65535:
+    PORT = 8080
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
 
 
@@ -233,7 +244,7 @@ MEDIA_DB = create_media_db(MEDIA_DB_PATH)
 MEDIA_USER, MEDIA_PASS, SESSION_SECRET = ensure_auth_config()
 AUTH_COOKIE = "pn_session"
 CSRF_COOKIE = "pn_csrf"
-CLOUD_POLICY_FILE = BASE_DIR / "cloud_policy.json"
+CLOUD_POLICY_FILE = BASE_DIR / "others" / "cloud_policy.json"
 DEFAULT_CLOUD_POLICY = {"read": True, "write": True, "update": True}
 _CLOUD_POLICY_LOCK = threading.Lock()
 
@@ -268,6 +279,7 @@ def save_cloud_policy(updates: dict) -> dict[str, bool]:
         for key in DEFAULT_CLOUD_POLICY:
             if key in updates:
                 current[key] = bool(updates[key])
+        CLOUD_POLICY_FILE.parent.mkdir(parents=True, exist_ok=True)
         tmp = CLOUD_POLICY_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(current, indent=2) + "\n", encoding="utf-8")
         tmp.replace(CLOUD_POLICY_FILE)
@@ -305,7 +317,11 @@ RESERVED_DEVICE_NAMES = {
     *(f"com{i}" for i in range(1, 10)),
     *(f"lpt{i}" for i in range(1, 10)),
 }
-CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
+# Security-first CORS: no wildcard by default. Cross-origin browser access
+# requires an exact origin in CORS_ORIGINS (FRONTEND_URL below is auto-added).
+# Same-origin use (frontend served by this server, incl. via tunnel) needs
+# no CORS entries at all. Set CORS_ORIGINS=* only for throwaway local testing.
+CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
 if FRONTEND_URL and "*" not in CORS_ORIGINS:
     _frontend_parts = urlparse(FRONTEND_URL)
@@ -1002,7 +1018,7 @@ def _probe_pb_health(upstream_url: str, timeout: float = 0.5) -> bool:
 
 
 class MobileServerHandler(SimpleHTTPRequestHandler):
-    """Serve the built React SPA from frontend-react/dist, public/config.js, and authenticated media."""
+    """Serve the built React SPA from frontend/dist, public/config.js, and authenticated media."""
 
     protocol_version = "HTTP/1.1"
 
@@ -1044,12 +1060,38 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 return xff[:64]
         return peer
 
+    def _peer_is_loopback(self) -> bool:
+        peer = self.client_address[0] if self.client_address else ""
+        return peer in {"127.0.0.1", "::1"}
+
     def _is_https_request(self) -> bool:
+        # Only trust forwarded-proto headers from a local tunnel/proxy peer
+        # (cloudflared / localhost.run connect over loopback). Direct public
+        # clients must not be able to spoof HTTPS/HSTS or Secure cookies.
+        if not self._peer_is_loopback():
+            return False
         proto = self.headers.get("X-Forwarded-Proto", "").strip().lower()
         if proto == "https":
             return True
         cf_vis = self.headers.get("CF-Visitor", "").lower()
         return '"https"' in cf_vis
+
+    def _cookie_samesite(self) -> str:
+        """Lax for same-site; None (requires Secure) only for a credentialed
+        cross-origin call from an explicitly allowed frontend origin over
+        HTTPS — this is what lets the public hosted frontend sign in
+        against this backend without weakening cookies everywhere else."""
+        if not self._is_https_request():
+            return "Lax"
+        origin = self.headers.get("Origin", "").strip()
+        if not origin or self._cors_origin() is None:
+            return "Lax"
+        origin_host = urlparse(origin).netloc
+        effective_host = (
+            self.headers.get("X-Forwarded-Host", "").split(",")[0].strip()
+            or self.headers.get("Host", "").strip()
+        )
+        return "None" if origin_host and origin_host != effective_host else "Lax"
 
     def _cors_origin(self) -> str | None:
         origin = self.headers.get("Origin", "").strip()
@@ -1229,16 +1271,17 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
     def _auth_cookie_headers(self, session_token: str | None = None, *, clear: bool = False) -> list[tuple[str, str]]:
         secure_flag = "; Secure" if self._is_https_request() else ""
+        samesite = self._cookie_samesite()
         if clear:
             return [
-                ("Set-Cookie", f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_flag}"),
-                ("Set-Cookie", f"{CSRF_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0{secure_flag}"),
+                ("Set-Cookie", f"{AUTH_COOKIE}=; Path=/; HttpOnly; SameSite={samesite}; Max-Age=0{secure_flag}"),
+                ("Set-Cookie", f"{CSRF_COOKIE}=; Path=/; SameSite={samesite}; Max-Age=0{secure_flag}"),
             ]
         assert session_token is not None
         csrf_token = secrets.token_urlsafe(32)
         return [
-            ("Set-Cookie", f"{AUTH_COOKIE}={session_token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800{secure_flag}"),
-            ("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite=Lax; Max-Age=604800{secure_flag}"),
+            ("Set-Cookie", f"{AUTH_COOKIE}={session_token}; Path=/; HttpOnly; SameSite={samesite}; Max-Age=604800{secure_flag}"),
+            ("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite={samesite}; Max-Age=604800{secure_flag}"),
         ]
 
     def _csrf_bootstrap_headers(self) -> list[tuple[str, str]]:
@@ -1249,8 +1292,9 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
         if morsel and morsel.value:
             return []
         secure_flag = "; Secure" if self._is_https_request() else ""
+        samesite = self._cookie_samesite()
         csrf_token = secrets.token_urlsafe(32)
-        return [("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite=Lax; Max-Age=604800{secure_flag}")]
+        return [("Set-Cookie", f"{CSRF_COOKIE}={csrf_token}; Path=/; SameSite={samesite}; Max-Age=604800{secure_flag}")]
 
     def _require_csrf_if_cookie(self) -> bool:
         token, source = self._extract_auth_details()
@@ -2704,7 +2748,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             or route.startswith(("/admin/", "/vault/", "/drive/"))
         ):
             self._send_text(
-                "Frontend bundle not built. Run: npm --prefix frontend-react run build",
+                "Frontend bundle not built. Run: npm --prefix frontend run build",
                 status=503,
             )
             return
@@ -3731,6 +3775,13 @@ def main() -> None:
             )
             sys.exit(1)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
+    if HOST not in {"127.0.0.1", "localhost", "::1"}:
+        print(
+            "[Security] HOST is exposed beyond loopback. For public access keep "
+            "this behind HTTPS (tunnel/reverse proxy) and strong credentials; "
+            "loopback + tunnel is the recommended security-first setup.",
+            flush=True,
+        )
     print(f"Static root: {DIST_DIR if DIST_DIR.is_dir() else PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Admin root:  {ADMIN_ROOT}", flush=True)

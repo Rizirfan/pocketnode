@@ -1,5 +1,3 @@
-import React from "react";
-
 export function CloudLogo({ className = "w-9 h-9" }) {
   return (
     <svg

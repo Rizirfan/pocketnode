@@ -16,11 +16,13 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlparse
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backend"))
+
 from discovery import publish_discovery_url
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
-SERVER_SCRIPT = BASE_DIR / "server.py"
+SERVER_SCRIPT = BASE_DIR / "server" / "server.py"
 SUPERVISOR_SCRIPT = Path(__file__).resolve()
 TUNNEL_URL_FILE = BASE_DIR / ".tunnel_url"
 CONFIG_JS_FILE = BASE_DIR / "public" / "config.js"
