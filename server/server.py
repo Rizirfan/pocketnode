@@ -379,12 +379,18 @@ def normalize_backend_url(raw: str) -> str:
 
 
 def build_public_link(base_url: str, backend_url: str = "", gist_id: str = "") -> str:
-    """Build a clean web app connection link without exposing external tunnel params."""
+    """Build a one-tap connection link for users."""
     base = str(base_url or "").strip().rstrip("/")
-    if not base:
+    if not base and not backend_url:
         return ""
     if gist_id:
-        return f"{base}/?gist={quote(gist_id, safe='')}"
+        return f"{base}/?gist={quote(gist_id, safe='')}" if base else f"/?gist={quote(gist_id, safe='')}"
+    if backend_url:
+        return (
+            f"{base}/?backend={quote(backend_url, safe='')}"
+            if base
+            else f"/?backend={quote(backend_url, safe='')}"
+        )
     return f"{base}/"
 
 

@@ -530,7 +530,9 @@ def print_tunnel_banner(
     print(f"[Tunnel] Mobile backend LIVE via {provider} (100% free)", flush=True)
     print(f"[Tunnel] Backend URL:  {url}", flush=True)
     if frontend_url:
-        print(f"[Tunnel] Open Web App: {frontend_url}", flush=True)
+        print(f"[Tunnel] Open Web App: {frontend_url}/?backend={quote(url, safe='')}", flush=True)
+    else:
+        print(f"[Tunnel] Query param:  ?backend={quote(url, safe='')}", flush=True)
     print("[Tunnel] Running live — leave this terminal open (Ctrl+C to stop).", flush=True)
     print("============================================================", flush=True)
     print("", flush=True)
@@ -566,8 +568,10 @@ def _extract_tunnel_url(line: str, provider: str, pattern: re.Pattern[str]) -> s
 
 
 def _is_tunnel_error_line(line: str, provider: str) -> bool:
-    """Return True if a tunnel output line reports a real error rather than banner text."""
+    """Return True if a tunnel output line reports a real error rather than harmless banner/warning text."""
     lower = line.lower()
+    if provider.startswith("cloudflared") and "ping_group_range" in lower and " wrn " in lower:
+        return False
     if provider == "localhost.run":
         if line.lstrip().startswith("{"):
             return '"error"' in lower and '"type":"run.localhost.tunnel.notice"' not in lower
