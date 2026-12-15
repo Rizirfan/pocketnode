@@ -52,6 +52,8 @@ def run_git(*args: str, timeout: int = 15) -> subprocess.CompletedProcess[str]:
         ["git", "-C", str(BASE_DIR), *args],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout,
         env=env,
     )
@@ -589,6 +591,8 @@ def _sync_pocketbase_superuser(pb_bin: str, data_dir: Path) -> None:
             [pb_bin, "superuser", "upsert", email, password, f"--dir={data_dir}"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
         )
         if res.returncode != 0:
@@ -596,6 +600,8 @@ def _sync_pocketbase_superuser(pb_bin: str, data_dir: Path) -> None:
                 [pb_bin, "admin", "create", email, password, f"--dir={data_dir}"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=10,
             )
     except Exception:
@@ -669,6 +675,8 @@ def main() -> None:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         threading.Thread(
