@@ -106,6 +106,7 @@ def check_and_pull(remote: str, branch: str) -> tuple[bool, bool]:
             f"[AutoUpdate] Update found ({local_sha[:7]} -> {upstream_sha[:7]}), pulling...",
             flush=True,
         )
+        sup_changed = bool(changed_files & {"server/supervisor.py", "supervisor.py"})
         pull = run_git("pull", "--ff-only", remote, branch, timeout=20)
         if pull.returncode != 0:
             # If local diverged only from auto-saved public/config.js, drop that unpushed commit cleanly and fast-forward.
@@ -124,7 +125,7 @@ def check_and_pull(remote: str, branch: str) -> tuple[bool, bool]:
                     retry_pull = run_git("pull", "--ff-only", remote, branch, timeout=20)
                     if retry_pull.returncode == 0:
                         print("[AutoUpdate] Synced past auto-config commit cleanly.", flush=True)
-                        return True, ("supervisor.py" in changed_files)
+                        return True, sup_changed
             print(
                 f"[AutoUpdate] git pull --ff-only failed (keeping running server): {pull.stderr.strip()}",
                 flush=True,
@@ -132,7 +133,7 @@ def check_and_pull(remote: str, branch: str) -> tuple[bool, bool]:
             return False, False
 
         print("[AutoUpdate] Pull succeeded.", flush=True)
-        return True, ("supervisor.py" in changed_files)
+        return True, sup_changed
 
 
 def stop_process(proc: subprocess.Popen | None) -> None:
@@ -809,7 +810,11 @@ def main() -> None:
                         print("[Supervisor] Reloading supervisor.py...", flush=True)
                         stop_process(tunnel_proc)
                         stop_process(pb_proc)
-                        os.execv(sys.executable, [sys.executable, "-u", str(SUPERVISOR_SCRIPT)])
+                        _set_windows_keepawake(False)
+                        reload_cmd = [sys.executable, "-u", str(SUPERVISOR_SCRIPT)]
+                        if os.name == "nt":
+                            sys.exit(subprocess.call(reload_cmd, cwd=str(BASE_DIR)))
+                        os.execv(sys.executable, reload_cmd)
                     server_proc = spawn_server()
     finally:
         _set_windows_keepawake(False)
