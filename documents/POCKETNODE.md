@@ -1,5 +1,7 @@
 # PocketNode — Your Personal Cloud. Anywhere.
 
+> **Superseded:** this document describes an older Node.js prototype (`client/` + `server/`, port 8000) that has been removed. For the current app (`frontend/` + Python `server/server.py` on port 8080), follow **[SETUP.md](SETUP.md)**.
+
 Self-hosted personal cloud + media streaming. React/Vite/Tailwind frontend builds to
 static assets in `client/dist/`; a single Node/Express server on **0.0.0.0:8000** serves
 the UI **and** the API (auth, files, 206 streaming, admin). No external database — users,

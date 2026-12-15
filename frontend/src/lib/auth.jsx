@@ -15,11 +15,78 @@ export function setAuthToken(token) {
   }
 }
 
+const DISCOVERED_KEY = "pn_discovered_backend";
+const DISCOVERY_CACHE_MS = 6 * 60 * 60 * 1000;
+
+function readDiscoveredBackend() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(DISCOVERED_KEY) || "null");
+    if (raw && typeof raw.url === "string" && raw.url.trim()) {
+      return { url: raw.url.trim().replace(/\/+$/, ""), ts: Number(raw.ts) || 0 };
+    }
+  } catch {
+    /* ignore malformed cache */
+  }
+  return null;
+}
+
 export function getBackendBase() {
   const saved = (localStorage.getItem(BACKEND_KEY) || "").trim().replace(/\/+$/, "");
   if (saved) return saved;
   const cfg = typeof window !== "undefined" ? window.POCKETNODE_CONFIG : null;
-  return (cfg?.BACKEND_URL || "").trim().replace(/\/+$/, "");
+  const configured = (cfg?.BACKEND_URL || "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  // Last resort: backend URL discovered from the public Gist (see below).
+  return readDiscoveredBackend()?.url || "";
+}
+
+/**
+ * Resolve the active backend from the public discovery Gist
+ * (pocketnode.json: { backend_url, updated_at } — published by
+ * backend/discovery.py whenever the tunnel URL changes).
+ * This is what lets a publicly hosted frontend (e.g. Render) find a
+ * local server that is only reachable through its tunnel: start the
+ * server + supervisor, and the page picks up the fresh URL on load.
+ * Manual backend URL (Server dialog) and baked BACKEND_URL config win.
+ */
+export async function resolveDiscoveryBackend() {
+  const saved = (localStorage.getItem(BACKEND_KEY) || "").trim();
+  if (saved) return saved;
+  const cfg = typeof window !== "undefined" ? window.POCKETNODE_CONFIG : null;
+  const configured = (cfg?.BACKEND_URL || "").trim();
+  if (configured) return configured;
+
+  const cached = readDiscoveredBackend();
+  if (cached && Date.now() - cached.ts < DISCOVERY_CACHE_MS) return cached.url;
+
+  const gistId = (cfg?.DISCOVERY_GIST_ID || "").trim();
+  if (!gistId) return cached?.url || "";
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
+  try {
+    const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return cached?.url || "";
+    const data = await res.json();
+    const content = data?.files?.["pocketnode.json"]?.content;
+    if (!content) return cached?.url || "";
+    const parsed = JSON.parse(content);
+    const url = String(parsed?.backend_url || "").trim().replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(url)) return cached?.url || "";
+    try {
+      localStorage.setItem(DISCOVERED_KEY, JSON.stringify({ url, ts: Date.now() }));
+    } catch {
+      /* storage unavailable */
+    }
+    return url;
+  } catch {
+    return cached?.url || "";
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function getCookie(name) {

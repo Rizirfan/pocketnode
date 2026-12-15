@@ -58,6 +58,7 @@ PocketNode builds with full PWA support out of [frontend/public](frontend/public
 │   ├── supervisor.py          # Process & tunnel manager (cloudflared / localhost.run) + auto-update
 │   └── start.sh               # Termux startup wrapper -> supervisor.py
 ├── documents/
+│   ├── SETUP.md               # Step-by-step setup (local, Render + tunnel, Termux)
 │   ├── ADMIN_GUIDE.md
 │   └── POCKETNODE.md
 ├── others/
@@ -73,6 +74,9 @@ PocketNode builds with full PWA support out of [frontend/public](frontend/public
 ---
 
 ## Local Setup & Development
+
+> For the complete step-by-step setup (local server, public Render frontend +
+> tunnel discovery, Termux, and troubleshooting), see **[documents/SETUP.md](documents/SETUP.md)**. The short version:
 
 ### Prerequisites
 - **Python 3.11+**
