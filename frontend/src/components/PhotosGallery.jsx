@@ -158,7 +158,7 @@ function PhotoTile({
           }}
           className={`absolute top-2 left-2 w-5 h-5 rounded-full border flex items-center justify-center transition cursor-pointer ${
             selected
-              ? "bg-[#1A73E8] border-[#1A73E8] text-white"
+              ? "bg-[#111827] border-[#111827] text-white"
               : `bg-black/25 border-white text-transparent ${
                   anySelected ? "opacity-100" : "opacity-0 group-hover:opacity-100"
                 }`
@@ -168,7 +168,7 @@ function PhotoTile({
         </span>
       )}
 
-      {selected && <span className="absolute inset-0 bg-[#1A73E8]/25 pointer-events-none" />}
+      {selected && <span className="absolute inset-0 bg-black/25 pointer-events-none" />}
     </div>
   );
 }
@@ -257,8 +257,8 @@ export function PhotosGallery({
     <div>
       {/* Batch action bar */}
       {canUpdate && selectedItems.length > 0 && (
-        <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-[#E8F0FE] border border-[#1A73E8]/25 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[13.5px] font-semibold text-[#1A73E8]">{selectedItems.length} selected</span>
+        <div className="pn-neu-card mb-3 px-3.5 py-2.5 rounded-2xl flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[13.5px] font-semibold text-gray-900">{selectedItems.length} selected</span>
           <div className="flex flex-wrap items-center gap-1.5">
             {onBatchFavorite && (
               <button
@@ -275,7 +275,7 @@ export function PhotosGallery({
                 onClick={() => onBatchMove(selectedItems)}
                 className="px-3 py-1.5 rounded-lg bg-white hover:bg-gray-50 text-[12.5px] font-medium text-gray-800 inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <FolderInput className="w-3.5 h-3.5 text-[#1A73E8]" /> Move
+                <FolderInput className="w-3.5 h-3.5 text-gray-700" /> Move
               </button>
             )}
             {onBatchDelete && (
@@ -303,7 +303,7 @@ export function PhotosGallery({
         <div className="py-16 text-center text-[14px] text-gray-500">Loading photos...</div>
       ) : visible.length === 0 ? (
         <div className="py-16 text-center px-4">
-          <div className="w-12 h-12 rounded-2xl bg-[#E8F0FE] text-[#1A73E8] flex items-center justify-center mx-auto mb-3">
+          <div className="w-12 h-12 rounded-2xl bg-gray-100 text-gray-800 border border-gray-200/80 flex items-center justify-center mx-auto mb-3">
             <ImageIcon className="w-6 h-6" />
           </div>
           <div className="text-[15px] font-semibold text-gray-900">
@@ -317,7 +317,7 @@ export function PhotosGallery({
               type="button"
               onClick={onUploadClick}
               disabled={uploading}
-              className="mt-4 inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-60 text-white text-[13.5px] font-medium cursor-pointer"
+              className="mt-4 inline-flex items-center gap-2 px-4 h-9 rounded-xl bg-[#111827] hover:bg-[#1F2937] disabled:opacity-60 text-white text-[13.5px] font-medium cursor-pointer"
             >
               <Upload className="w-4 h-4" /> {uploading ? "Uploading..." : "Upload Photos"}
             </button>

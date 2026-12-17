@@ -70,6 +70,46 @@ VIDEO_EXTS = {".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".avif"}
 AUDIO_EXTS = {".mp3", ".m4a", ".wav", ".ogg", ".flac", ".aac"}
 
+# Category folders auto-created inside MEDIA_ROOT (see MEDIA_CATEGORY_DIRS).
+# Files uploaded to the media root — and loose files found directly in the
+# root on startup — are sorted into these folders by extension. Uploads into
+# any specific folder (a category or a custom folder) always stay there.
+PHOTO_EXTS = IMAGE_EXTS | {
+    ".heic", ".heif", ".tif", ".tiff", ".ico", ".jfif",
+    ".cr2", ".nef", ".arw", ".dng", ".rw2", ".orf",
+}
+VIDEO_CATEGORY_EXTS = VIDEO_EXTS | {".wmv", ".flv", ".3gp", ".mpg", ".mpeg", ".m2ts", ".ts", ".vob"}
+MUSIC_EXTS = AUDIO_EXTS | {".opus"}
+DOCUMENT_EXTS = {
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".csv", ".tsv", ".txt", ".md", ".markdown", ".rtf",
+    ".odt", ".ods", ".odp", ".epub", ".mobi",
+}
+ARCHIVE_EXTS = {
+    ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".tgz", ".tbz2",
+    ".txz", ".zst", ".lz4", ".cab", ".arj", ".lha", ".lzh", ".ace",
+}
+MEDIA_CATEGORY_DIRS = ("photos", "videos", "documents", "zip", "music", "others")
+
+
+def media_category_for_name(name: str) -> str:
+    """Return the MEDIA_ROOT category folder for a file name (by extension)."""
+    clean = str(name or "").strip().lower()
+    if clean.endswith((".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")):
+        return "zip"
+    ext = Path(clean).suffix
+    if ext in ARCHIVE_EXTS:
+        return "zip"
+    if ext in PHOTO_EXTS:
+        return "photos"
+    if ext in VIDEO_CATEGORY_EXTS:
+        return "videos"
+    if ext in MUSIC_EXTS:
+        return "music"
+    if ext in DOCUMENT_EXTS:
+        return "documents"
+    return "others"
+
 # Extra MIME types not always present in minimal OS registries
 mimetypes.add_type("video/mp4", ".mp4")
 mimetypes.add_type("video/mp4", ".m4v")
@@ -154,6 +194,9 @@ except (TypeError, ValueError):
 if not 1 <= PORT <= 65535:
     PORT = 8080
 MEDIA_ROOT = Path(os.environ.get("MEDIA_DIR", str(BASE_DIR / "media"))).expanduser().resolve()
+# 1 (default): create the category folders in MEDIA_ROOT, sort root uploads
+# into them, and move loose root files into them on startup. 0 = legacy flat.
+MEDIA_AUTO_ORGANIZE = os.environ.get("MEDIA_AUTO_ORGANIZE", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
 def resolve_admin_root() -> Path:
@@ -742,6 +785,85 @@ def classify_file(path: Path) -> str:
     return "file"
 
 
+def ensure_media_category_dirs(root: Path | None = None) -> list[str]:
+    """Create photos/videos/documents/zip/music/others under the media root."""
+    base = Path(root) if root is not None else MEDIA_ROOT
+    created: list[str] = []
+    for name in MEDIA_CATEGORY_DIRS:
+        target = base / name
+        try:
+            if target.is_dir():
+                continue
+            if target.exists():
+                print(f"[PocketNode] Cannot create category folder {target}: a file with that name exists", flush=True)
+                continue
+            target.mkdir(parents=True, exist_ok=True)
+            created.append(name)
+        except OSError as exc:
+            print(f"[PocketNode] Could not create category folder {target}: {exc}", flush=True)
+    return created
+
+
+def _unique_dest_path(dest: Path) -> Path:
+    if not dest.exists():
+        return dest
+    stem, suffix, parent = dest.stem, dest.suffix, dest.parent
+    for idx in range(2, 10000):
+        candidate = parent / f"{stem} ({idx}){suffix}"
+        if not candidate.exists():
+            return candidate
+    return parent / f"{stem}_{secrets.token_hex(3)}{suffix}"
+
+
+def organize_existing_media_files(root: Path | None = None) -> dict[str, int]:
+    """Sort misplaced files into their correct category folders.
+
+    Covers loose files sitting directly in MEDIA_ROOT and files sitting
+    directly inside a root-level category folder but belonging to another
+    category (e.g. a PDF inside photos/). Custom folders (albums,
+    playlists, category subfolders, ...) are never touched. Name collisions
+    in the category folder get a ``(2)``, ``(3)`` ... suffix. Returns
+    per-category move counts. DB records (ownership, favourites, albums,
+    progress, vectors, index) are updated via sync_media_state_after_move.
+    """
+    base = Path(root) if root is not None else MEDIA_ROOT
+    moved: dict[str, int] = {}
+    if not base.is_dir():
+        return moved
+    entries: list[Path] = []
+    try:
+        entries.extend(base.iterdir())
+        for category_name in MEDIA_CATEGORY_DIRS:
+            category_dir = base / category_name
+            if category_dir.is_dir():
+                entries.extend(p for p in category_dir.iterdir() if p.is_file())
+    except OSError:
+        return moved
+    entries.sort(key=lambda p: (str(p.parent).lower(), p.name.lower()))
+    for entry in entries:
+        try:
+            if entry.name.startswith(".") or not entry.is_file():
+                continue
+            category = media_category_for_name(entry.name)
+            dest_dir = base / category
+            if entry.parent == dest_dir:
+                continue  # already in the correct category folder
+            if dest_dir.is_file():
+                print(f"[PocketNode] Skipped organizing {entry.name}: {dest_dir} is a file, not a folder", flush=True)
+                continue
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = _unique_dest_path(dest_dir / entry.name)
+            try:
+                entry.rename(dest)
+            except OSError:
+                shutil.move(str(entry), str(dest))
+            sync_media_state_after_move(entry, dest, False)
+            moved[category] = moved.get(category, 0) + 1
+        except Exception:
+            logger.exception("Failed to organize media file %s", entry)
+    return moved
+
+
 def summarize_media_vault() -> dict:
     counts = {"folders": 0, "files": 0, "video": 0, "image": 0, "audio": 0, "file": 0, "total_bytes": 0}
     if not MEDIA_ROOT.is_dir():
@@ -949,6 +1071,251 @@ def _detect_lan_ip() -> str:
     except OSError:
         pass
     return ""
+
+
+def _describe_interface(name: str, ip: str) -> str:
+    """Return a human-readable location/type label for a network interface."""
+    lower = (name or "").strip().lower()
+    if ip.startswith("127.") or lower in {"lo", "lo0"} or "loopback" in lower:
+        return "Loopback (Same Device)"
+    if (
+        re.match(r"^(?:ap|softap|swlan)\d*$", lower)
+        or "hotspot" in lower
+        or "local area connection*" in lower
+    ):
+        return "Mobile Hotspot / AP"
+    if any(k in lower for k in ("wlan", "wi-fi", "wifi", "wireless", "wlp")):
+        return "Wi-Fi"
+    if any(k in lower for k in ("rndis", "usb", "tether")):
+        return "USB Tethering"
+    if any(k in lower for k in ("tailscale", "wg", "tun", "tap", "ppp", "vpn")):
+        return "VPN / Tunnel"
+    if any(k in lower for k in ("rmnet", "ccmni", "wwan", "cellular")):
+        return "Mobile Data"
+    if any(k in lower for k in ("vethernet", "docker", "vbox", "vmnet", "br-", "virbr", "hyper-v")):
+        return "Virtual / Bridge"
+    if platform.system() == "Darwin" and lower == "en0":
+        return "Wi-Fi / Primary LAN"
+    if any(k in lower for k in ("eth", "enp", "eno", "ens", "ethernet")) or re.match(r"^en\d+$", lower):
+        return "Ethernet / LAN"
+    return "Network Interface"
+
+
+def _scan_network_interfaces() -> list[dict]:
+    """Scan active IPv4 network interfaces on Linux/Termux, Windows, or macOS."""
+    entries: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add_entry(iface: str, ip: str, cidr: str = "") -> None:
+        clean_iface = (iface or "unknown").strip()
+        clean_ip = (ip or "").strip()
+        if not clean_ip or clean_ip == "0.0.0.0":
+            return
+        if not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", clean_ip):
+            return
+        key = (clean_iface, clean_ip)
+        if key in seen:
+            return
+        seen.add(key)
+        entries.append((clean_iface, clean_ip, cidr))
+
+    if os.name == "nt":
+        try:
+            out = subprocess.check_output(
+                ["ipconfig"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3,
+            )
+            current_iface = "Windows Adapter"
+            for raw in out.splitlines():
+                line = raw.rstrip()
+                if line and not line[0].isspace() and line.endswith(":"):
+                    current_iface = line[:-1].strip()
+                    continue
+                if "ipv4" in line.lower() and ":" in line:
+                    val = line.split(":", 1)[1].strip()
+                    ip = val.split("(", 1)[0].strip()
+                    add_entry(current_iface, ip)
+        except Exception:
+            pass
+    else:
+        ip_bin = shutil.which("ip")
+        if ip_bin:
+            try:
+                out = subprocess.check_output(
+                    [ip_bin, "-4", "-o", "addr", "show"],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=3,
+                )
+                for line in out.splitlines():
+                    m = re.match(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)(?:/(\d+))?", line.strip())
+                    if m:
+                        add_entry(m.group(1), m.group(2), m.group(3) or "")
+            except Exception:
+                pass
+        if not entries:
+            ifc_bin = shutil.which("ifconfig")
+            if ifc_bin:
+                try:
+                    out = subprocess.check_output(
+                        [ifc_bin, "-a"],
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=3,
+                    )
+                    current_iface = "iface"
+                    for raw in out.splitlines():
+                        if raw and not raw[0].isspace():
+                            current_iface = raw.split(":", 1)[0].split()[0].strip()
+                        m = re.search(r"\binet\s+(?:addr:)?(\d+\.\d+\.\d+\.\d+)", raw)
+                        if m:
+                            add_entry(current_iface, m.group(1))
+                except Exception:
+                    pass
+
+    primary_ip = _detect_lan_ip()
+    if primary_ip and not any(ip == primary_ip for _, ip, _ in entries):
+        add_entry("default", primary_ip)
+    if not any(ip == "127.0.0.1" for _, ip, _ in entries):
+        add_entry("lo", "127.0.0.1", "8")
+
+    result: list[dict] = []
+    for iface, ip, cidr in entries:
+        is_loopback = ip.startswith("127.")
+        is_primary = bool(primary_ip and ip == primary_ip)
+        location = _describe_interface(iface, ip)
+        result.append(
+            {
+                "interface": iface,
+                "location": location,
+                "ip": ip,
+                "cidr": cidr,
+                "url": f"http://{ip}:{PORT}",
+                "primary": is_primary,
+                "loopback": is_loopback,
+            }
+        )
+
+    result.sort(
+        key=lambda item: (
+            0 if item["primary"] else (2 if item["loopback"] else 1),
+            item["location"],
+            item["interface"],
+            item["ip"],
+        )
+    )
+    return result
+
+
+_NETWORK_STATE_LOCK = threading.Lock()
+_LAST_NETWORK_IFACES: dict[str, tuple[str, str]] = {}
+_NETWORK_EVENTS: list[dict] = []
+_NETWORK_EVENT_SEQ = 0
+_NETWORK_LAST_SCAN = 0.0
+
+
+def _record_network_event(
+    kind: str,
+    interface: str,
+    location: str,
+    old_ip: str = "",
+    new_ip: str = "",
+) -> dict:
+    global _NETWORK_EVENT_SEQ
+    _NETWORK_EVENT_SEQ += 1
+    url = f"http://{new_ip}:{PORT}" if new_ip else ""
+    if kind == "changed":
+        msg = f"{location} ({interface}) changed IP: {old_ip} -> {new_ip} ({url})"
+    elif kind == "added":
+        msg = f"{location} ({interface}) connected: {new_ip} ({url})"
+    else:
+        msg = f"{location} ({interface}) disconnected (was {old_ip})"
+    evt = {
+        "id": _NETWORK_EVENT_SEQ,
+        "timestamp": int(time.time()),
+        "kind": kind,
+        "interface": interface,
+        "location": location,
+        "old_ip": old_ip,
+        "new_ip": new_ip,
+        "url": url,
+        "message": msg,
+    }
+    _NETWORK_EVENTS.insert(0, evt)
+    if len(_NETWORK_EVENTS) > 15:
+        del _NETWORK_EVENTS[15:]
+    return evt
+
+
+def _refresh_network_state(*, log_changes: bool = True) -> dict:
+    """Scan network interfaces, track IP/interface changes, and log them to terminal."""
+    global _NETWORK_LAST_SCAN
+    interfaces = _scan_network_interfaces()
+    # Map non-loopback interfaces by adapter name (with fallback if one adapter has multiple IPs)
+    current_map: dict[str, tuple[str, str]] = {}
+    for item in interfaces:
+        if item["loopback"]:
+            continue
+        key = item["interface"]
+        if key in current_map:
+            key = f"{item['interface']}#{item['ip']}"
+        current_map[key] = (item["ip"], item["location"])
+
+    new_events: list[dict] = []
+    with _NETWORK_STATE_LOCK:
+        _NETWORK_LAST_SCAN = time.time()
+        if _LAST_NETWORK_IFACES:
+            for iface, (ip, loc) in current_map.items():
+                if iface not in _LAST_NETWORK_IFACES:
+                    new_events.append(_record_network_event("added", iface.split("#", 1)[0], loc, "", ip))
+                else:
+                    old_ip, _ = _LAST_NETWORK_IFACES[iface]
+                    if old_ip != ip:
+                        new_events.append(_record_network_event("changed", iface.split("#", 1)[0], loc, old_ip, ip))
+            for iface, (old_ip, loc) in _LAST_NETWORK_IFACES.items():
+                if iface not in current_map:
+                    new_events.append(_record_network_event("removed", iface.split("#", 1)[0], loc, old_ip, ""))
+        _LAST_NETWORK_IFACES.clear()
+        _LAST_NETWORK_IFACES.update(current_map)
+        events_copy = list(_NETWORK_EVENTS)
+
+    if log_changes and new_events:
+        for evt in new_events:
+            print(f"[Network] {evt['message']}", flush=True)
+
+    primary = next((i for i in interfaces if i["primary"]), None) or next(
+        (i for i in interfaces if not i["loopback"]), None
+    )
+    return {
+        "bind_host": HOST,
+        "port": PORT,
+        "primary_url": primary["url"] if primary else f"http://127.0.0.1:{PORT}",
+        "primary_interface": primary["interface"] if primary else "lo",
+        "primary_location": primary["location"] if primary else "Loopback (Same Device)",
+        "interfaces": interfaces,
+        "events": events_copy,
+        "scanned_at": int(_NETWORK_LAST_SCAN),
+    }
+
+
+def _start_network_watcher(interval: float = 5.0) -> None:
+    def _loop() -> None:
+        while True:
+            time.sleep(interval)
+            try:
+                _refresh_network_state(log_changes=True)
+            except Exception:
+                pass
+
+    threading.Thread(target=_loop, name="pn-net-watch", daemon=True).start()
 
 
 def _pb_upstream_url() -> str:
@@ -1815,14 +2182,28 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
         try:
             filename = sanitize_filename(raw_name, allow_hidden=allow_hidden)
-            target_dir = safe_scoped_path(root, rel_dir, block_hidden=not allow_hidden)
+            effective_rel_dir = rel_dir
+            routed_category = ""
+            clean_rel_dir = (rel_dir or "").strip("/")
+            if (
+                root == MEDIA_ROOT
+                and MEDIA_AUTO_ORGANIZE
+                and (not clean_rel_dir or clean_rel_dir.lower() in MEDIA_CATEGORY_DIRS)
+            ):
+                # Uploaded at the media root or inside a category folder ->
+                # sort into the file's category folder by format. Uploads
+                # into custom folders/subfolders stay where they were put.
+                routed_category = media_category_for_name(filename)
+                effective_rel_dir = routed_category
+                (root / routed_category).mkdir(parents=True, exist_ok=True)
+            target_dir = safe_scoped_path(root, effective_rel_dir, block_hidden=not allow_hidden)
             if not target_dir.is_dir():
                 self.close_connection = True
                 self._send_json({"error": "Target directory not found"}, status=404)
                 return
             dest = safe_scoped_path(
                 root,
-                f"{rel_dir}/{filename}" if rel_dir else filename,
+                f"{effective_rel_dir}/{filename}" if effective_rel_dir else filename,
                 block_hidden=not allow_hidden,
             )
             existed_before = dest.exists()
@@ -1872,7 +2253,13 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
             return
 
         self._send_json(
-            {"ok": True, "name": dest.name, "path": rel_saved, "size": dest.stat().st_size},
+            {
+                "ok": True,
+                "name": dest.name,
+                "path": rel_saved,
+                "size": dest.stat().st_size,
+                **({"category": routed_category} if routed_category else {}),
+            },
             status=201,
         )
 
@@ -2268,12 +2655,19 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 "role": user_role(auth_user) if auth_user else None,
                 "allow_registration": ALLOW_REGISTRATION,
                 "policy": effective_policy_for(auth_user),
+                "theme": USER_DB.get_theme(auth_user) if auth_user else "system",
             }
             if auth_user is not None:
                 payload["registered_users"] = USER_DB.count()
                 if user_role(auth_user) == "admin":
                     payload["cloud_policy"] = get_cloud_policy()
             self._send_json(payload, extra_headers=self._csrf_bootstrap_headers() or None)
+            return
+
+        if route == "/api/admin/network":
+            if not self._require_admin_json():
+                return
+            self._send_json(_refresh_network_state(log_changes=True))
             return
 
         if route == "/api/admin/overview":
@@ -2346,6 +2740,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                         ]
                     )(_user_storage_usage_map(raw_users)))(USER_DB.list_users()),
                     "cloud_policy": get_cloud_policy(),
+                    "network": _refresh_network_state(log_changes=True),
                 },
                 extra_headers=self._csrf_bootstrap_headers() or None,
             )
@@ -2959,7 +3354,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 role = user_role(matched_user)
                 token = make_session_token(matched_user)
                 self._send_json(
-                    {"ok": True, "user": matched_user, "role": role, "token": token},
+                    {"ok": True, "user": matched_user, "role": role, "token": token, "theme": USER_DB.get_theme(matched_user)},
                     extra_headers=self._auth_cookie_headers(token),
                 )
             else:
@@ -3003,7 +3398,7 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
 
             token = make_session_token(created["username"])
             self._send_json(
-                {"ok": True, "user": created["username"], "role": created["role"], "token": token},
+                {"ok": True, "user": created["username"], "role": created["role"], "token": token, "theme": USER_DB.get_theme(created["username"])},
                 status=201,
                 extra_headers=self._auth_cookie_headers(token),
             )
@@ -3339,6 +3734,23 @@ class MobileServerHandler(SimpleHTTPRequestHandler):
                 {"ok": True},
                 extra_headers=self._auth_cookie_headers(clear=True),
             )
+            return
+
+        if route == "/api/auth/theme":
+            # Save the signed-in account's appearance theme (user or admin)
+            # in the DB so it follows the account across devices/browsers.
+            if not self._require_auth_json():
+                return
+            auth_user = self._authenticated_user()
+            try:
+                data = self._read_json_body(max_bytes=4096)
+                theme = str(data.get("theme") or "").strip().lower()
+                if not USER_DB.set_theme(auth_user, theme):
+                    self._send_json({"error": "Could not save theme for this account"}, status=500)
+                    return
+                self._send_json({"ok": True, "theme": USER_DB.get_theme(auth_user)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json({"error": str(exc)}, status=400)
             return
 
         if route == "/api/media/progress":
@@ -3892,6 +4304,13 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_sigterm)
 
     MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
+    if MEDIA_AUTO_ORGANIZE:
+        ensure_media_category_dirs()
+        organized = organize_existing_media_files()
+        if organized:
+            total = sum(organized.values())
+            detail = ", ".join(f"{name}={count}" for name, count in sorted(organized.items()))
+            print(f"[PocketNode] Sorted {total} loose media file(s) into category folders: {detail}", flush=True)
     THUMBS_DIR.mkdir(parents=True, exist_ok=True)
     MEDIA_INDEXER.request_scan()
     threading.Thread(
@@ -3915,13 +4334,24 @@ def main() -> None:
             )
             sys.exit(1)
     print(f"PocketNode ({APP_VERSION}) listening on http://{HOST}:{PORT}", flush=True)
+    net_state = _refresh_network_state(log_changes=False)
+    for item in net_state["interfaces"]:
+        if item["loopback"] and HOST not in {"127.0.0.1", "localhost", "::1"}:
+            continue
+        tag = " [Primary]" if item["primary"] else ""
+        print(
+            f"[Network] {item['location']} ({item['interface']}): {item['url']}{tag}",
+            flush=True,
+        )
     if HOST not in {"127.0.0.1", "localhost", "::1"}:
+        print(f"[Network] Loopback (Same Device): http://127.0.0.1:{PORT}", flush=True)
         print(
             "[Security] HOST is exposed beyond loopback. For public access keep "
             "this behind HTTPS (tunnel/reverse proxy) and strong credentials; "
             "loopback + tunnel is the recommended security-first setup.",
             flush=True,
         )
+    _start_network_watcher()
     print(f"Static root: {DIST_DIR if DIST_DIR.is_dir() else PUBLIC_DIR}", flush=True)
     print(f"Media root:  {MEDIA_ROOT}", flush=True)
     print(f"Admin root:  {ADMIN_ROOT}", flush=True)

@@ -262,6 +262,7 @@ export function AuthProvider({ children }) {
     allowRegistration: false,
     policy: DEFAULT_POLICY,
     cloudPolicy: { read: true, write: true, update: true },
+    theme: "system",
   });
 
   const refresh = useCallback(async () => {
@@ -276,6 +277,7 @@ export function AuthProvider({ children }) {
         allowRegistration: Boolean(data.allow_registration),
         policy: data.policy || DEFAULT_POLICY,
         cloudPolicy: data.cloud_policy || { read: true, write: true, update: true },
+        theme: data.theme || "system",
       });
       return data;
     } catch {
@@ -288,6 +290,7 @@ export function AuthProvider({ children }) {
         allowRegistration: false,
         policy: DEFAULT_POLICY,
         cloudPolicy: { read: true, write: true, update: true },
+        theme: "system",
       });
       return null;
     }

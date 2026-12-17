@@ -171,26 +171,32 @@ export function AuthPage({ adminMode = false }) {
     ? "Create User Account"
     : "Welcome Back";
   const subheading = adminMode
-    ? "Sign in with your host .env admin or a promoted admin account."
+    ? "Sign in with your administrator account."
     : isRegistering
-    ? "Set up a personal account for your PocketNode vault."
-    : "Sign in to access your personal cloud files and media.";
+    ? "Create a personal account."
+    : "Sign in to access your vault.";
 
   return (
-    <div className="pn-page-in relative min-h-dvh bg-[#F8FAFC] flex flex-col items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-[840px] bg-white rounded-3xl shadow-xl border border-gray-200 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+    <div
+      className="pn-app-canvas pn-page-in relative min-h-dvh flex flex-col items-center justify-center p-4 sm:p-6"
+      style={{
+        paddingTop: "max(1rem, env(safe-area-inset-top, 0px))",
+        paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))",
+      }}
+    >
+      <div className="pn-neu-card w-full max-w-[840px] rounded-3xl overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         {/* Left Role-Aware Brand & Status Panel */}
         <div
           className={`lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-r transition-colors ${
             adminMode
-              ? "bg-slate-900 border-slate-800 text-white"
-              : "bg-[#F0F6FF] border-gray-200 text-[#111827]"
+              ? "bg-neutral-900 border-neutral-800 text-white"
+              : "bg-gray-100/80 border-gray-200/80 text-[#111827]"
           }`}
         >
           <div>
             <div className="flex items-center justify-between gap-3">
               <div className="inline-flex items-center gap-3">
-                <CloudLogo className="w-10 h-8 shrink-0" />
+                <CloudLogo className="w-9 h-9 shrink-0" />
                 <span
                   className={`text-[21px] font-bold tracking-tight ${
                     adminMode ? "text-white" : "text-[#111827]"
@@ -202,8 +208,8 @@ export function AuthPage({ adminMode = false }) {
               <span
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wide ${
                   adminMode
-                    ? "bg-blue-500/20 text-blue-200 border border-blue-400/30"
-                    : "bg-white/90 text-[#1A73E8] border border-blue-200/80"
+                    ? "bg-white/15 text-gray-100 border border-white/20"
+                    : "bg-white/90 text-gray-800 border border-gray-200/80"
                 }`}
               >
                 {adminMode ? <ShieldCheck className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}
@@ -227,8 +233,8 @@ export function AuthPage({ adminMode = false }) {
                 }`}
               >
                 {adminMode
-                  ? "Manage user accounts, storage roots, tunnel publishing, and security policies."
-                  : "Browse folders, stream media, and sync files securely from your own device."}
+                  ? "Manage user accounts, storage, and security policies."
+                  : "Browse folders, stream media, and manage files from your own device."}
               </p>
             </div>
 
@@ -236,13 +242,13 @@ export function AuthPage({ adminMode = false }) {
               {(adminMode
                 ? [
                     { icon: KeyRound, text: "Create and manage user & admin roles" },
-                    { icon: FolderLock, text: "Inspect server media & host root files" },
+                    { icon: FolderLock, text: "Manage server storage & files" },
                     { icon: Shield, text: "Control registration & cloud permissions" },
                   ]
                 : [
                     { icon: FolderLock, text: "Private files, photos & media streaming" },
-                    { icon: CheckCircle2, text: "Fast remote access via live HTTPS tunnel" },
-                    { icon: Shield, text: "Isolated per-user ownership & session auth" },
+                    { icon: CheckCircle2, text: "Fast local access over Wi-Fi & LAN" },
+                    { icon: Shield, text: "Isolated per-user storage & session auth" },
                   ]
               ).map(({ icon: Icon, text }) => (
                 <li
@@ -254,8 +260,8 @@ export function AuthPage({ adminMode = false }) {
                   <span
                     className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
                       adminMode
-                        ? "bg-slate-800 text-blue-300 border border-slate-700"
-                        : "bg-white text-[#1A73E8] border border-blue-200/70"
+                        ? "bg-neutral-800 text-gray-200 border border-neutral-700"
+                        : "bg-white text-gray-800 border border-gray-200/80"
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -268,7 +274,7 @@ export function AuthPage({ adminMode = false }) {
 
           <div
             className={`mt-7 pt-4 border-t space-y-3 ${
-              adminMode ? "border-slate-800" : "border-blue-200/70"
+              adminMode ? "border-neutral-800" : "border-gray-200/80"
             }`}
           >
             <div className="flex items-center justify-between text-[12.5px]">
@@ -297,7 +303,7 @@ export function AuthPage({ adminMode = false }) {
                 type="button"
                 onClick={() => setShowServerCfg(true)}
                 className={`inline-flex items-center gap-1 font-medium cursor-pointer hover:underline ${
-                  adminMode ? "text-blue-300" : "text-[#1A73E8]"
+                  adminMode ? "text-gray-200" : "text-gray-800"
                 }`}
               >
                 <Server className="w-3.5 h-3.5" />
@@ -311,8 +317,8 @@ export function AuthPage({ adminMode = false }) {
                 onClick={promptInstall}
                 className={`w-full h-9 px-3 rounded-xl text-[13px] font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                   adminMode
-                    ? "bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white"
-                    : "bg-white hover:bg-blue-50/70 border border-blue-200/80 text-[#1A73E8]"
+                    ? "bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white"
+                    : "pn-neu-tile text-gray-900"
                 }`}
               >
                 <Download className="w-4 h-4" />
@@ -328,7 +334,7 @@ export function AuthPage({ adminMode = false }) {
           <div
             role="tablist"
             aria-label="Sign in portal"
-            className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-gray-100 border border-gray-200/80 mb-6"
+            className="pn-neu-inset grid grid-cols-2 gap-1 p-1 rounded-2xl mb-6"
           >
             <button
               type="button"
@@ -372,7 +378,7 @@ export function AuthPage({ adminMode = false }) {
                 onClick={() => switchUserMode("login")}
                 className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
                   !isRegistering
-                    ? "bg-[#E8F0FE] text-[#1A73E8]"
+                    ? "bg-[#111827] text-white"
                     : "text-gray-500 hover:bg-gray-100"
                 }`}
               >
@@ -383,7 +389,7 @@ export function AuthPage({ adminMode = false }) {
                 onClick={() => switchUserMode("register")}
                 className={`px-3 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                   isRegistering
-                    ? "bg-[#E8F0FE] text-[#1A73E8]"
+                    ? "bg-[#111827] text-white"
                     : "text-gray-500 hover:bg-gray-100"
                 }`}
               >
@@ -396,7 +402,7 @@ export function AuthPage({ adminMode = false }) {
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-700"
+              className="pn-glass-alert pn-modal-in mt-4 rounded-2xl border-red-300/80 px-3.5 py-2.5 text-[13px] text-red-700"
             >
               {error}
             </div>
@@ -423,7 +429,7 @@ export function AuthPage({ adminMode = false }) {
                     clearFieldError("username");
                   }}
                   placeholder={adminMode ? "admin" : "Enter your username"}
-                  className={`w-full h-11 pl-10 pr-3.5 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 ${
+                  className={`w-full h-11 pl-10 pr-3.5 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 ${
                     fieldErrors.username ? "border-red-500" : "border-gray-300"
                   }`}
                 />
@@ -453,7 +459,7 @@ export function AuthPage({ adminMode = false }) {
                     clearFieldError("password");
                   }}
                   placeholder={isRegistering ? "At least 8 characters" : "Enter your password"}
-                  className={`w-full h-11 pl-10 pr-10 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 ${
+                  className={`w-full h-11 pl-10 pr-10 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 ${
                     fieldErrors.password ? "border-red-500" : "border-gray-300"
                   }`}
                 />
@@ -492,7 +498,7 @@ export function AuthPage({ adminMode = false }) {
                       clearFieldError("confirmPassword");
                     }}
                     placeholder="Re-enter your password"
-                    className={`w-full h-11 pl-10 pr-10 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 ${
+                    className={`w-full h-11 pl-10 pr-10 rounded-xl bg-white border text-[14px] text-gray-900 outline-none focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 ${
                       fieldErrors.confirmPassword ? "border-red-500" : "border-gray-300"
                     }`}
                   />
@@ -516,8 +522,8 @@ export function AuthPage({ adminMode = false }) {
               disabled={submitting}
               className={`w-full h-11 rounded-xl disabled:opacity-60 text-white font-semibold text-[14.5px] shadow-sm transition-colors cursor-pointer inline-flex items-center justify-center gap-2 ${
                 adminMode
-                  ? "bg-[#0F172A] hover:bg-[#1E293B] border border-slate-700/60"
-                  : "bg-[#1A73E8] hover:bg-[#1557B0] shadow-blue-600/20"
+                  ? "bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/60"
+                  : "bg-[#111827] hover:bg-[#1F2937]"
               }`}
             >
               {adminMode && <ShieldCheck className="w-4 h-4" />}
@@ -549,7 +555,7 @@ export function AuthPage({ adminMode = false }) {
             <button
               type="button"
               onClick={() => setShowHelp((v) => !v)}
-              className="inline-flex items-center gap-1 font-medium text-[#1A73E8] hover:underline cursor-pointer"
+              className="inline-flex items-center gap-1 font-medium text-gray-800 hover:underline cursor-pointer"
             >
               <HelpCircle className="w-3.5 h-3.5" />
               <span>Forgot password?</span>
@@ -557,17 +563,11 @@ export function AuthPage({ adminMode = false }) {
           </div>
 
           {showHelp && (
-            <div className="mt-3 text-[12px] text-gray-600 bg-blue-50/70 border border-blue-200/70 rounded-xl p-3 space-y-1.5">
+            <div className="mt-3 text-[12px] text-gray-600 bg-gray-100/80 border border-gray-200/80 rounded-xl p-3">
               <p>
-                Primary host admin credentials live in <code className="font-mono">.env</code>{" "}
+                Admin credentials are configured in <code className="font-mono">.env</code>{" "}
                 (<code className="font-mono">MEDIA_USER</code> /{" "}
                 <code className="font-mono">MEDIA_PASS</code>).
-              </p>
-              <p>
-                To create a new user or admin from the server terminal, run:{" "}
-                <code className="font-mono">
-                  python server/create_user.py -u &lt;username&gt; --role user
-                </code>
               </p>
             </div>
           )}
@@ -578,12 +578,12 @@ export function AuthPage({ adminMode = false }) {
       {showServerCfg && (
         <div
           onClick={() => setShowServerCfg(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4"
+          className="pn-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
         >
           <form
             onSubmit={saveBackendUrl}
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-md w-full p-6"
+            className="pn-glass-dialog pn-modal-in rounded-3xl max-w-md w-full p-6"
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[16px] font-bold text-gray-900">Backend Server URL</h3>
@@ -596,14 +596,14 @@ export function AuthPage({ adminMode = false }) {
               </button>
             </div>
             <p className="text-[13px] text-gray-500 mb-3">
-              Leave blank to use the same origin, or enter your PocketNode tunnel / LAN URL.
+              Leave blank to use this server, or enter a local server URL.
             </p>
             <input
               type="url"
               value={backendInput}
               onChange={(e) => setBackendInput(e.target.value)}
-              placeholder="https://node.example.com"
-              className="w-full h-10 px-3.5 rounded-xl border border-gray-300 text-[13.5px] outline-none focus:border-[#1A73E8] mb-4"
+              placeholder="http://192.168.1.10:8080"
+              className="w-full h-10 px-3.5 rounded-xl border border-gray-300 text-[13.5px] outline-none focus:border-gray-900 mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -615,7 +615,7 @@ export function AuthPage({ adminMode = false }) {
               </button>
               <button
                 type="submit"
-                className="h-9 px-4 rounded-xl text-[13px] font-semibold bg-[#1A73E8] hover:bg-[#1557B0] text-white cursor-pointer"
+                className="h-9 px-4 rounded-xl text-[13px] font-semibold bg-[#111827] hover:bg-[#1F2937] text-white cursor-pointer"
               >
                 Save &amp; Reload
               </button>

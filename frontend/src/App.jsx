@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "@/lib/auth";
 import { ThemeProvider } from "@/lib/theme";
 import { PwaProvider } from "@/lib/pwa";
 import { ToastProvider } from "@/lib/toast";
+import { TransferProvider } from "@/lib/transfers";
 import { AuthPage } from "@/features/AuthPage";
 
 const CloudDrivePage = lazy(() =>
@@ -60,9 +61,10 @@ export default function App() {
   return (
     <ToastProvider>
       <PwaProvider>
-        <ThemeProvider>
         <AuthProvider>
-          <BrowserRouter>
+        <ThemeProvider>
+          <TransferProvider>
+            <BrowserRouter>
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Auth — /register is its own route so browser back returns to sign-in */}
@@ -103,8 +105,9 @@ export default function App() {
               </Routes>
             </Suspense>
           </BrowserRouter>
-        </AuthProvider>
+          </TransferProvider>
         </ThemeProvider>
+        </AuthProvider>
       </PwaProvider>
     </ToastProvider>
   );

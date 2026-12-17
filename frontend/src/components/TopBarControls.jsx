@@ -38,20 +38,19 @@ export function ProfileDropdown({ serverInfo, theme = DRIVE_THEME }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center focus:outline-none cursor-pointer rounded-full ring-2 ring-transparent hover:ring-[#E8F0FE] transition-all"
+        className="flex items-center focus:outline-none cursor-pointer rounded-full ring-2 ring-transparent hover:ring-gray-300/70 transition-all"
         title="Account Profile"
         aria-label="Account Profile"
       >
         <div
-          style={{ background: theme.avatarBg }}
-          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full text-white font-semibold text-[14px] flex items-center justify-center shadow-2xs"
+          className="w-9 h-9 rounded-full bg-[#111827] text-white font-semibold text-[14px] flex items-center justify-center shadow-2xs"
         >
           {initial}
         </div>
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-gray-200 py-2 z-50">
+        <div className="pn-glass-dialog pn-menu-in absolute right-0 mt-2 w-60 rounded-2xl py-2 z-50">
           <div className="px-4 py-2.5 border-b border-gray-100">
             <div className="text-[14px] font-semibold text-gray-900 truncate">
               {user || "User"} {isAdmin ? "(Admin)" : ""}
@@ -67,9 +66,9 @@ export function ProfileDropdown({ serverInfo, theme = DRIVE_THEME }) {
               setOpen(false);
               navigate("/vault/home");
             }}
-            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
           >
-            <Folder className="w-4 h-4 text-[#1A73E8]" />
+            <Folder className="w-4 h-4 text-gray-700" />
             <span>My Storage</span>
           </button>
 
@@ -79,9 +78,9 @@ export function ProfileDropdown({ serverInfo, theme = DRIVE_THEME }) {
               setOpen(false);
               navigate("/vault/settings");
             }}
-            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+            className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
           >
-            <Settings className="w-4 h-4 text-[#1A73E8]" />
+            <Settings className="w-4 h-4 text-gray-700" />
             <span>Settings</span>
           </button>
 
@@ -92,9 +91,9 @@ export function ProfileDropdown({ serverInfo, theme = DRIVE_THEME }) {
                 setOpen(false);
                 navigate("/admin/dashboard");
               }}
-              className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+              className="w-full text-left px-4 py-2 text-[13.5px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
             >
-              <LayoutDashboard className="w-4 h-4 text-[#1A73E8]" />
+              <LayoutDashboard className="w-4 h-4 text-gray-700" />
               <span>Admin Panel</span>
             </button>
           )}
@@ -108,9 +107,9 @@ export function ProfileDropdown({ serverInfo, theme = DRIVE_THEME }) {
                   setOpen(false);
                   promptInstall();
                 }}
-                className="w-full text-left px-4 py-2 text-[13.5px] font-medium text-[#1A73E8] hover:bg-blue-50/60 flex items-center gap-2.5 cursor-pointer"
+                className="w-full text-left px-4 py-2 text-[13.5px] font-medium text-gray-900 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
               >
-                <Download className="w-4 h-4" />
+                <Download className="w-4 h-4 text-gray-800" />
                 <span>Install App</span>
               </button>
             </>

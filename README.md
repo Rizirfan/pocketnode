@@ -72,6 +72,32 @@ PocketNode builds with full PWA support out of [frontend/public](frontend/public
 
 ---
 
+## Media Category Folders
+
+Inside the media root (`MEDIA_DIR`, default `./media/`) PocketNode auto-creates category folders on startup and sorts files into them **by format**:
+
+| Folder | Formats |
+|---|---|
+| `photos/` | `.jpg .jpeg .png .gif .webp .bmp .svg .avif .heic .heif .tif .tiff .ico .jfif` + RAW (`.cr2 .nef .arw .dng .rw2 .orf`) |
+| `videos/` | `.mp4 .mkv .webm .mov .m4v .avi .wmv .flv .3gp .mpg .mpeg .m2ts .ts .vob` |
+| `documents/` | `.pdf .doc/.docx .xls/.xlsx .ppt/.pptx .csv/.tsv .txt .md .rtf .odt/.ods/.odp .epub .mobi` |
+| `zip/` | `.zip .rar .7z .tar/.tar.gz .gz .bz2 .xz .tgz .zst .lz4 .cab .arj` etc. |
+| `music/` | `.mp3 .m4a .wav .ogg .flac .aac .opus` |
+| `others/` | everything else (including files without an extension) |
+
+- **Uploads:** a file uploaded at the media root — or inside any category folder — lands in its correct category folder by format (e.g. a PDF uploaded in `photos/` goes to `documents/`). Uploads into your own custom folders/subfolders (albums, playlists, …) stay where you put them.
+- **Existing files:** on startup, loose root files and files sitting directly in a category folder but belonging to another category are moved to the right folder (name collisions get a `(2)`, `(3)`… suffix; favourites, albums, ownership, and index records are updated). Files inside custom subfolders are never moved.
+- **Opt out:** set `MEDIA_AUTO_ORGANIZE=0` in `.env` to keep the legacy flat behaviour.
+
+```
+media/
+├── photos/      videos/    documents/
+├── zip/         music/     others/
+└── <your own folders stay as-is>
+```
+
+---
+
 ## Local Setup & Development
 
 > For the complete step-by-step setup (local server, public Render frontend +
@@ -153,7 +179,7 @@ Vite automatically proxies `/api`, `/media`, `/thumb`, `/stream`, and `/health` 
 
 | Group | Endpoints |
 |---|---|
-| **Auth** | `GET /api/status`, `GET /api/health`, `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout` |
+| **Auth** | `GET /api/status`, `GET /api/health`, `GET /api/auth/me`, `POST /api/auth/login`, `POST /api/auth/register`, `POST /api/auth/logout`, `POST /api/auth/theme` (save account theme `system`/`light`/`dark` in DB) |
 | **Drive & Media** | `GET /api/media`, `POST /api/media/upload`, `POST /api/media/mkdir`, `POST /api/media/rename`, `POST /api/media/move`, `POST /api/media/delete`, `GET /api/media/detail`, `GET /api/media/continue`, `POST /api/media/progress`, `GET /api/media/subtitles` |
 | **Streaming & Art** | `GET /media/<path>` (HTTP `206` seeking & `?download=1`), `GET /thumb/<path>?w=480&v=<mtime>`, `GET /stream/<path>` |
 | **Playlists & Stars** | `GET /api/photos/timeline`, `GET /api/photos/stats`, `GET /api/photos/memories`, `POST /api/photos/favorite`, `GET/POST /api/photos/albums`, `GET /api/photos/albums/<id>`, `POST /api/photos/albums/<id>/(update\|delete\|items)` |

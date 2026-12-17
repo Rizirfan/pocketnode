@@ -16,6 +16,8 @@ from pb_client import PocketBaseClient, escape_pb_filter, open_pocketbase_client
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,32}$")
 PBKDF2_ITERATIONS = 200_000
+THEME_MODES = {"system", "light", "dark"}
+DEFAULT_THEME = "system"
 
 
 class DuplicateUserError(ValueError):
@@ -48,6 +50,11 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return hmac.compare_digest(dk.hex(), expected_hex)
     except Exception:
         return False
+
+
+def clean_theme_mode(value: str | None) -> str:
+    clean = str(value or "").strip().lower()
+    return clean if clean in THEME_MODES else DEFAULT_THEME
 
 
 def _validate_registration_input(
@@ -102,6 +109,20 @@ class SQLiteUserDB:
                 self._conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
             if "token_version" not in cols:
                 self._conn.execute("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1")
+            if "theme" not in cols:
+                self._conn.execute("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'")
+            # Per-account preferences (theme). Keyed by username rather than
+            # FK to users so the primary env admin (MEDIA_USER, which has no
+            # users row) gets a saved theme too.
+            self._conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_prefs (
+                    username TEXT PRIMARY KEY COLLATE NOCASE,
+                    theme TEXT NOT NULL DEFAULT 'system',
+                    updated_at INTEGER NOT NULL DEFAULT 0
+                )
+                """
+            )
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS revoked_tokens (
@@ -218,6 +239,48 @@ class SQLiteUserDB:
             if row and row["role"] in {"admin", "user"}:
                 return str(row["role"])
             return "user"
+
+    def get_theme(self, username: str | None) -> str:
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return DEFAULT_THEME
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT theme FROM user_prefs WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            if row:
+                return clean_theme_mode(str(row["theme"] or ""))
+            # Fall back to the users.theme column for rows predating user_prefs.
+            user_row = self._conn.execute(
+                "SELECT theme FROM users WHERE username = ?",
+                (clean_user,),
+            ).fetchone()
+            return clean_theme_mode(str(user_row["theme"] or "")) if user_row else DEFAULT_THEME
+
+    def set_theme(self, username: str | None, theme: str) -> bool:
+        clean = str(theme or "").strip().lower()
+        if clean not in THEME_MODES:
+            raise ValueError("Theme must be 'system', 'light', or 'dark'")
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return False
+        now = int(time.time())
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO user_prefs (username, theme, updated_at) VALUES (?, ?, ?)
+                ON CONFLICT(username) DO UPDATE SET theme = excluded.theme, updated_at = excluded.updated_at
+                """,
+                (clean_user, clean, now),
+            )
+            # Keep the users.theme column in sync when a users row exists.
+            self._conn.execute(
+                "UPDATE users SET theme = ? WHERE username = ?",
+                (clean, clean_user),
+            )
+            self._conn.commit()
+        return True
 
     def list_users(self) -> list[dict]:
         with self._lock:
@@ -447,6 +510,7 @@ class PocketBaseUserDB:
     REVOKED_COLLECTION = "revoked_tokens"
     FOLDERS_COLLECTION = "vault_folders"
     FILES_COLLECTION = "vault_files"
+    PREFS_COLLECTION = "pn_user_prefs"
 
     def __init__(
         self,
@@ -477,9 +541,24 @@ class PocketBaseUserDB:
                 {"name": "token_version", "type": "number", "required": True},
                 {"name": "created_at", "type": "number", "required": True},
                 {"name": "last_login_at", "type": "number", "required": False},
+                {"name": "theme", "type": "text", "required": False},
             ],
             indexes=[
                 f"CREATE UNIQUE INDEX idx_{self.USERS_COLLECTION}_lower ON {self.USERS_COLLECTION} (username_lower)",
+            ],
+        )
+        # Per-account preferences (theme), keyed by username_lower so the
+        # primary env admin (no pn_users row) is covered too.
+        self.client.ensure_collection(
+            self.PREFS_COLLECTION,
+            [
+                {"name": "username", "type": "text", "required": True},
+                {"name": "username_lower", "type": "text", "required": True},
+                {"name": "theme", "type": "text", "required": True},
+                {"name": "updated_at", "type": "number", "required": True},
+            ],
+            indexes=[
+                f"CREATE UNIQUE INDEX idx_{self.PREFS_COLLECTION}_lower ON {self.PREFS_COLLECTION} (username_lower)",
             ],
         )
         self.client.ensure_collection(
@@ -577,6 +656,54 @@ class PocketBaseUserDB:
         if rec and rec.get("role") in {"admin", "user"}:
             return str(rec["role"])
         return "user"
+
+    def get_theme(self, username: str | None) -> str:
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return DEFAULT_THEME
+        safe = escape_pb_filter(clean_user.lower())
+        rec = self.client.find_first(
+            self.PREFS_COLLECTION,
+            f"(username_lower='{safe}')",
+            fields="theme",
+        )
+        if rec:
+            return clean_theme_mode(str(rec.get("theme") or ""))
+        user_rec = self._find_user(clean_user, fields="theme")
+        return clean_theme_mode(str(user_rec.get("theme") or "")) if user_rec else DEFAULT_THEME
+
+    def set_theme(self, username: str | None, theme: str) -> bool:
+        clean = str(theme or "").strip().lower()
+        if clean not in THEME_MODES:
+            raise ValueError("Theme must be 'system', 'light', or 'dark'")
+        clean_user = (username or "").strip()
+        if not clean_user:
+            return False
+        now = int(time.time())
+        with self._lock:
+            safe = escape_pb_filter(clean_user.lower())
+            existing = self.client.find_first(
+                self.PREFS_COLLECTION,
+                f"(username_lower='{safe}')",
+                fields="id",
+            )
+            payload = {
+                "username": clean_user,
+                "username_lower": clean_user.lower(),
+                "theme": clean,
+                "updated_at": now,
+            }
+            if existing and existing.get("id"):
+                status, _ = self.client.update_record(self.PREFS_COLLECTION, str(existing["id"]), payload)
+            else:
+                status, _ = self.client.create_record(self.PREFS_COLLECTION, payload)
+            if status not in {200, 201}:
+                return False
+            # Keep pn_users.theme in sync when a users row exists.
+            user_rec = self._find_user(clean_user, fields="id")
+            if user_rec and user_rec.get("id"):
+                self.client.update_record(self.USERS_COLLECTION, str(user_rec["id"]), {"theme": clean})
+            return True
 
     def list_users(self) -> list[dict]:
         rows = self.client.iter_records(

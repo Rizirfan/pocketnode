@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { mediaUrl, thumbUrl } from "@/lib/auth";
 import { formatBytes, formatDuration, formatRelativeTime } from "@/lib/format";
+import { useTransfers } from "@/lib/transfers";
 
 /**
  * Full-screen media lab for photos & videos. `photos` is the ordered media
@@ -38,6 +39,7 @@ export function PhotoLightbox({
 }) {
   const [failed, setFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const { downloadFile } = useTransfers();
 
   const index = photos.length
     ? Math.min(Math.max(0, activeIndex), photos.length - 1)
@@ -109,6 +111,7 @@ export function PhotoLightbox({
       {/* Top bar */}
       <div
         className="flex items-center justify-between gap-3 px-4 py-3 text-white shrink-0"
+        style={{ paddingTop: "max(0.75rem, env(safe-area-inset-top, 0px))" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="min-w-0">
@@ -132,19 +135,21 @@ export function PhotoLightbox({
               aria-label={isStarred ? "Unstar file" : "Star file"}
               title={isStarred ? "Remove from Starred" : "Add to Starred"}
             >
-              <Star className={`w-5 h-5 ${isStarred ? "text-amber-400 fill-amber-400" : "text-white"}`} />
+              <Star className={`w-5 h-5 ${isStarred ? "text-amber-400 fill-amber-400 pn-star-pop" : "text-white"}`} />
             </button>
           )}
-          <a
-            href={mediaUrl(photo.path, { download: true })}
-            download={photo.name}
-            onClick={(e) => e.stopPropagation()}
-            className="p-2 rounded-full hover:bg-white/15"
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              downloadFile(mediaUrl(photo.path, { download: true }), photo.name, photo.size || 0);
+            }}
+            className="p-2 rounded-full hover:bg-white/15 cursor-pointer"
             title="Download"
             aria-label="Download file"
           >
             <Download className="w-5 h-5 text-white" />
-          </a>
+          </button>
           {canModify && (
             <>
               <button
@@ -156,7 +161,7 @@ export function PhotoLightbox({
                 <MoreVertical className="w-5 h-5" />
               </button>
               {menuOpen && (
-                <div className="absolute right-12 top-11 w-48 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-10 text-gray-800">
+                <div className="pn-menu-in absolute right-12 top-11 w-48 bg-white rounded-xl shadow-xl border border-gray-200 py-1.5 z-10 text-gray-800">
                   {onRename && (
                     <button
                       type="button"
@@ -172,7 +177,7 @@ export function PhotoLightbox({
                       onClick={() => { setMenuOpen(false); onMove(photo); }}
                       className="w-full text-left px-3.5 py-2 text-[13px] hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
                     >
-                      <FolderInput className="w-4 h-4 text-[#1A73E8]" /> Move to...
+                      <FolderInput className="w-4 h-4 text-gray-700" /> Move to...
                     </button>
                   )}
                   {onOpenFolder && (
@@ -276,6 +281,7 @@ export function PhotoLightbox({
       {photos.length > 1 && (
         <div
           className="shrink-0 flex gap-2 overflow-x-auto px-4 pb-4 justify-start sm:justify-center"
+          style={{ paddingBottom: "max(1rem, env(safe-area-inset-bottom, 0px))" }}
           onClick={(e) => e.stopPropagation()}
         >
           {photos.map((p, i) => (
@@ -284,7 +290,7 @@ export function PhotoLightbox({
               type="button"
               onClick={() => onChangeIndex?.(i)}
               className={`relative w-14 h-14 rounded-lg overflow-hidden shrink-0 cursor-pointer ring-2 transition ${
-                i === index ? "ring-[#1A73E8] opacity-100" : "ring-transparent opacity-60 hover:opacity-100"
+                i === index ? "ring-white opacity-100" : "ring-transparent opacity-60 hover:opacity-100"
               }`}
               aria-label={`Show ${p.name}`}
             >

@@ -3,23 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <script>
-      // Apply the saved appearance before first paint (avoids a light flash in dark mode).
+      // Apply the saved appearance before first paint (all viewports, incl. mobile).
       try {
         var m = localStorage.getItem("pn-theme-mode") || "system";
         var dark = m === "dark" || (m === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
         if (dark) document.documentElement.classList.add("dark");
+        document.documentElement.style.backgroundColor = dark ? "#000000" : "#FFFFFF";
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
       } catch (e) {}
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#FFFFFF" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <script>
+      // Sync status bar / theme-color / color-scheme immediately before first paint.
+      try {
+        var isDarkInit = document.documentElement.classList.contains("dark");
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.setAttribute("content", isDarkInit ? "#000000" : "#FFFFFF");
+        var cs = document.querySelector('meta[name="color-scheme"]');
+        if (cs) cs.setAttribute("content", isDarkInit ? "dark" : "light");
+        var sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+        if (sb) sb.setAttribute("content", isDarkInit ? "black" : "default");
+      } catch (e) {}
+    </script>
     <meta name="apple-mobile-web-app-title" content="PocketNode" />
     <meta name="description" content="PocketNode file storage" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest?v=2" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg?v=2" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2" />
     <title>PocketNode</title>
   </head>
   <body class="bg-[#F8FAFD] text-[#1F2937] font-sans antialiased">

@@ -16,10 +16,10 @@ export function ToastProvider({ children }) {
 
   const dotColor =
     toast.type === "error"
-      ? "bg-red-500"
+      ? "bg-red-500 ring-4 ring-red-500/15"
       : toast.type === "success"
-      ? "bg-[#16A34A]"
-      : "bg-[#1A73E8]";
+      ? "bg-[#16A34A] ring-4 ring-emerald-500/15"
+      : "bg-gray-500 ring-4 ring-gray-500/15";
 
   return (
     <ToastContext.Provider value={{ showToast }}>
@@ -30,8 +30,8 @@ export function ToastProvider({ children }) {
           toast.visible ? "translate-y-0 opacity-100" : "translate-y-24 opacity-0"
         }`}
       >
-        <div className="bg-gray-900 text-white text-[13.5px] font-medium px-4 py-3 rounded-xl shadow-lg flex items-center gap-2.5">
-          <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+        <div className="pn-glass-alert text-[13.5px] font-medium px-4 py-3 rounded-2xl flex items-center gap-3">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`} />
           <span>{toast.message}</span>
         </div>
       </div>

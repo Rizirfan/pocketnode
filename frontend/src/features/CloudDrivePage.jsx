@@ -17,30 +17,30 @@ import {
   LayoutGrid,
   List,
   Menu,
-  Monitor,
-  Moon,
   MoreVertical,
   Plus,
   Search,
   Settings,
   Shield,
-  Sun,
   Star,
   Trash2,
   Upload,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { DriveFilesView } from "@/components/DriveFilesView";
+import { DriveFilesView, GridFileVisual } from "@/components/DriveFilesView";
 import { DriveHomeView } from "@/components/DriveHomeView";
 import { FileTypeIcon } from "@/components/FileIcons";
 import { MobileTabBar } from "@/components/MobileTabBar";
+import { ThemeSelector } from "@/components/ThemeSelector";
 import { PhotoLightbox } from "@/components/PhotoLightbox";
 import { PhotosGallery } from "@/components/PhotosGallery";
 import { apiFetch, apiJson, mediaUrl, useAuth } from "@/lib/auth";
+import { CATEGORY_BY_ID, MEDIA_CATEGORIES, categoryForDir } from "@/lib/categories";
 import { formatBytes, formatRelativeTime } from "@/lib/format";
 import { themeForMode, useTheme } from "@/lib/theme";
 import { useToast } from "@/lib/toast";
+import { useTransfers } from "@/lib/transfers";
 
 const NAV_ITEMS = [
   { id: "Home", label: "Home", icon: Home, path: "/vault/home" },
@@ -103,7 +103,8 @@ function sectionFromPath(pathname) {
 export function CloudDrivePage() {
   const { user, role, isAdmin, policy, logout } = useAuth();
   const { showToast } = useToast();
-  const { mode: themeMode, resolved: resolvedTheme, setMode: setThemeMode } = useTheme();
+  const { uploadFiles, downloadFile } = useTransfers();
+  const { resolved: resolvedTheme } = useTheme();
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const photoInputRef = useRef(null);
@@ -171,6 +172,10 @@ export function CloudDrivePage() {
   const [moveFolders, setMoveFolders] = useState([]);
   const [moveLoading, setMoveLoading] = useState(false);
   const [moveNewFolder, setMoveNewFolder] = useState("");
+  const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [uploadModalMode, setUploadModalMode] = useState("files");
+  const [queuedFiles, setQueuedFiles] = useState([]);
+  const [uploadDragActive, setUploadDragActive] = useState(false);
 
   const longPressTimerRef = useRef(null);
   const touchOriginRef = useRef({ x: 0, y: 0 });
@@ -300,25 +305,27 @@ export function CloudDrivePage() {
     if (!selected.length) return;
 
     setUploading(true);
-    let okCount = 0;
     try {
-      for (const file of selected) {
-        const qs = new URLSearchParams({ dir: currentDir, name: file.name });
-        const res = await apiFetch(`/api/media/upload?${qs.toString()}`, {
-          method: "POST",
-          headers: { "Content-Type": file.type || "application/octet-stream" },
-          body: file,
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || `Upload failed for ${file.name}`);
-        }
-        okCount += 1;
-      }
-      showToast(
-        `Uploaded ${okCount} file${okCount === 1 ? "" : "s"} to PocketNode`,
-        "success"
+      const { okCount, results, aborted } = await uploadFiles(selected, {
+        buildUrl: (file) => {
+          const qs = new URLSearchParams({ dir: currentDir, name: file.name });
+          return `/api/media/upload?${qs.toString()}`;
+        },
+      });
+      const sortedCategories = new Set(
+        (results || []).map((r) => r?.category).filter(Boolean)
       );
+      const sortedLabels = [...sortedCategories].map((id) => CATEGORY_BY_ID[id]?.label || id);
+      if (!aborted && okCount > 0) {
+        showToast(
+          sortedLabels.length
+            ? `Uploaded ${okCount} file${okCount === 1 ? "" : "s"} — sorted into ${sortedLabels.join(", ")}`
+            : `Uploaded ${okCount} file${okCount === 1 ? "" : "s"} to PocketNode`,
+          "success"
+        );
+      } else if (aborted) {
+        showToast("Upload cancelled", "info");
+      }
       await loadDirectory(currentDir);
       if (activeNav === "Home" || activeNav === "Photos" || activeNav === "Recent") {
         await loadLibraryTabs();
@@ -330,10 +337,42 @@ export function CloudDrivePage() {
     }
   };
 
-  const handleUploadFiles = async (event) => {
+  const addQueuedFiles = (selectedFiles) => {
+    const incoming = Array.from(selectedFiles || []);
+    if (!incoming.length) return;
+    setQueuedFiles((prev) => {
+      const seen = new Set(prev.map((f) => `${f.name}:${f.size}:${f.lastModified}`));
+      const next = [...prev];
+      for (const f of incoming) {
+        const key = `${f.name}:${f.size}:${f.lastModified}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(f);
+        }
+      }
+      return next;
+    });
+  };
+
+  const openUploadModal = (mode = "files") => {
+    setUploadModalMode(mode);
+    setUploadModalOpen(true);
+  };
+
+  const handleUploadFiles = (event) => {
     const selected = Array.from(event.target.files || []);
     event.target.value = "";
-    await uploadFileList(selected);
+    if (!selected.length) return;
+    addQueuedFiles(selected);
+    setUploadModalOpen(true);
+  };
+
+  const handleStartQueuedUpload = () => {
+    if (!queuedFiles.length) return;
+    const batch = [...queuedFiles];
+    setQueuedFiles([]);
+    setUploadModalOpen(false);
+    uploadFileList(batch);
   };
 
   const handleCreateFolder = async (e) => {
@@ -535,7 +574,8 @@ export function CloudDrivePage() {
     if (!currentDir) return [];
     const parts = currentDir.split("/").filter(Boolean);
     return parts.map((part, idx) => ({
-      label: part,
+      // Root category folders get their display label (photos -> Photos).
+      label: idx === 0 ? CATEGORY_BY_ID[part.toLowerCase()]?.label || part : part,
       path: parts.slice(0, idx + 1).join("/"),
     }));
   }, [currentDir]);
@@ -675,10 +715,12 @@ export function CloudDrivePage() {
     if (!moveBrowseDir) return [];
     const parts = moveBrowseDir.split("/").filter(Boolean);
     return parts.map((p, idx) => ({
-      label: p,
+      label: idx === 0 ? CATEGORY_BY_ID[p.toLowerCase()]?.label || p : p,
       path: parts.slice(0, idx + 1).join("/"),
     }));
   }, [moveBrowseDir]);
+
+  const activeCategory = categoryForDir(currentDir);
 
   const mobileBottomNav = (
     <MobileTabBar
@@ -760,77 +802,65 @@ export function CloudDrivePage() {
         <input
           ref={photoInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,video/*"
           multiple
           className="hidden"
           onChange={handleUploadFiles}
         />
 
         {/* Header & Actions */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
-            <div className="text-left">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-[20px] sm:text-[24px] leading-tight font-bold tracking-tight text-[#111827]">
-                  {activeNav}
-                </h1>
-              </div>
+          <div className="flex items-center justify-between gap-3 mb-3.5">
+            <div className="min-w-0">
+              <h1 className="text-[20px] sm:text-[24px] leading-tight font-bold tracking-tight text-[#111827] truncate">
+                {activeNav}
+              </h1>
             </div>
 
             {activeNav !== "Settings" && canRead && (
-              <div className="flex items-center justify-between md:justify-end flex-wrap gap-2 w-full md:w-auto">
-                <div className="flex items-center flex-wrap gap-2">
-                  {canWrite && (
-                    <>
-                      {activeNav !== "Home" && (
-                        <>
+              <div className="flex items-center justify-end gap-2 shrink-0">
+                {canWrite && activeNav !== "Home" && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={uploading}
+                      onClick={() => openUploadModal(activeNav === "Photos" ? "photos" : "files")}
+                      className="hidden lg:inline-flex h-9 items-center justify-center gap-1.5 bg-[#111827] hover:bg-[#1F2937] disabled:opacity-60 text-white font-semibold text-[13px] px-3.5 rounded-xl cursor-pointer"
+                    >
+                      <Upload className={`w-3.5 h-3.5 ${uploading ? "pn-anim-upload" : ""}`} />
+                      <span>
+                        {uploading
+                          ? "Uploading..."
+                          : activeNav === "Photos"
+                          ? "Upload Photos"
+                          : "Upload"}
+                      </span>
+                    </button>
+
+                    {activeNav !== "Photos" && (
                       <button
                         type="button"
-                        disabled={uploading}
-                        onClick={() =>
-                          activeNav === "Photos"
-                            ? photoInputRef.current?.click()
-                            : fileInputRef.current?.click()
-                        }
-                        className="h-9 inline-flex items-center justify-center gap-1.5 bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-60 text-white font-semibold text-[13px] px-3.5 rounded-lg cursor-pointer"
+                        onClick={() => {
+                          setNewFolderName("");
+                          setNewFolderOpen(true);
+                        }}
+                        className="pn-neu-tile h-9 inline-flex items-center justify-center gap-1.5 text-[#111827] font-semibold text-[12.5px] sm:text-[13px] px-3 sm:px-3.5 rounded-xl cursor-pointer"
                       >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>
-                          {uploading
-                            ? "Uploading..."
-                            : activeNav === "Photos"
-                            ? "Upload Photos"
-                            : "Upload"}
-                        </span>
+                        <FolderPlus className="w-3.5 h-3.5 text-[#111827]" />
+                        <span>New Folder</span>
                       </button>
-
-                      {activeNav !== "Photos" && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewFolderName("");
-                            setNewFolderOpen(true);
-                          }}
-                          className="h-9 inline-flex items-center justify-center gap-1.5 bg-white hover:bg-[#FAFAFA] text-[#111827] font-semibold text-[13px] px-3.5 rounded-lg border border-gray-300 cursor-pointer"
-                        >
-                          <FolderPlus className="w-3.5 h-3.5 text-[#111827]" />
-                          <span>New Folder</span>
-                        </button>
-                      )}
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
+                    )}
+                  </>
+                )}
 
                 {activeNav !== "Photos" && activeNav !== "Home" && (
-                  <div className="inline-flex items-center gap-1">
+                  <div className="pn-neu-inset inline-flex items-center p-1 rounded-xl gap-1">
                     <button
                       type="button"
                       onClick={() => changeLayout("list")}
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center border cursor-pointer ${
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
                         layout === "list"
-                          ? "bg-[#E8F0FE] border-[#1A73E8]/30 text-[#1A73E8]"
-                          : "bg-white border-gray-300 text-gray-600 hover:text-[#111827]"
+                          ? "pn-seg-active text-gray-900"
+                          : "text-gray-500 hover:text-gray-900"
                       }`}
                       title="List view"
                     >
@@ -839,10 +869,10 @@ export function CloudDrivePage() {
                     <button
                       type="button"
                       onClick={() => changeLayout("grid")}
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center border cursor-pointer ${
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition-all ${
                         layout === "grid"
-                          ? "bg-[#E8F0FE] border-[#1A73E8]/30 text-[#1A73E8]"
-                          : "bg-white border-gray-300 text-gray-600 hover:text-[#111827]"
+                          ? "pn-seg-active text-gray-900"
+                          : "text-gray-500 hover:text-gray-900"
                       }`}
                       title="Grid view"
                     >
@@ -854,10 +884,52 @@ export function CloudDrivePage() {
             )}
           </div>
 
+          {/* Mobile-only top Categories access bar (replaces top upload action) */}
+          {activeNav !== "Settings" && canRead && (
+            <div className="lg:hidden mb-4">
+              <div className="overflow-x-auto no-scrollbar snap-x snap-mandatory py-1 px-1 -mx-1">
+                <div className="mx-auto w-max flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentDir("")}
+                    className={`shrink-0 snap-start whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold cursor-pointer transition-colors ${
+                      activeNav === "My Files" && !currentDir
+                        ? "bg-[#111827] text-white border-[#111827]"
+                        : "pn-neu-tile text-gray-700"
+                    }`}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    <span>All Files</span>
+                  </button>
+                  {MEDIA_CATEGORIES.map((c) => {
+                    const Icon = c.icon;
+                    const isActive =
+                      activeNav === "My Files" && categoryForDir(currentDir)?.id === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setCurrentDir(c.id)}
+                        className={`shrink-0 snap-start whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-semibold cursor-pointer transition-colors ${
+                          isActive
+                            ? c.chipActive || "bg-[#111827] text-white border-[#111827]"
+                            : "pn-neu-tile text-gray-700"
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{c.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Settings View */}
           {activeNav === "Settings" ? (
             <div className="max-w-2xl space-y-4">
-              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="pn-neu-card rounded-2xl p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <div>
                     <div className="text-[15px] font-semibold text-gray-900">Account</div>
@@ -878,47 +950,9 @@ export function CloudDrivePage() {
                 </div>
               </div>
 
-              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 sm:p-6 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[15px] font-semibold text-gray-900">Appearance</div>
-                    <div className="text-[13px] text-gray-500">
-                      {themeMode === "system"
-                        ? `Default, following your device (${resolvedTheme === "dark" ? "Dark" : "Light"})`
-                        : "Choose how PocketNode looks on this device"}
-                    </div>
-                  </div>
-                  <div className="flex bg-gray-100 p-1 rounded-lg gap-1 shrink-0" role="radiogroup" aria-label="Appearance theme">
-                    {[
-                      { id: "system", label: "Default", icon: Monitor },
-                      { id: "light", label: "Light", icon: Sun },
-                      { id: "dark", label: "Dark", icon: Moon },
-                    ].map((opt) => {
-                      const Icon = opt.icon;
-                      const active = themeMode === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => setThemeMode(opt.id)}
-                          className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-md text-[13px] font-medium cursor-pointer transition-all ${
-                            active
-                              ? "pn-seg-active bg-white shadow-sm text-gray-900"
-                              : "text-gray-500 hover:text-gray-800"
-                          }`}
-                        >
-                          <Icon className="w-4 h-4" />
-                          <span>{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+              <ThemeSelector />
 
-              <div className="bg-white border border-gray-200 shadow-xs rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="pn-neu-card rounded-2xl p-5 sm:p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-[15px] font-semibold text-gray-900">Default View Layout</div>
@@ -930,7 +964,7 @@ export function CloudDrivePage() {
                       onClick={() => changeLayout("list")}
                       className={`px-3 py-1.5 rounded-lg text-[13px] font-medium cursor-pointer ${
                         layout === "list"
-                          ? "bg-[#E8F0FE] text-[#1A73E8]"
+                          ? "bg-[#111827] text-white"
                           : "bg-gray-100 text-gray-700"
                       }`}
                     >
@@ -941,7 +975,7 @@ export function CloudDrivePage() {
                       onClick={() => changeLayout("grid")}
                       className={`px-3 py-1.5 rounded-lg text-[13px] font-medium cursor-pointer ${
                         layout === "grid"
-                          ? "bg-[#E8F0FE] text-[#1A73E8]"
+                          ? "bg-[#111827] text-white"
                           : "bg-gray-100 text-gray-700"
                       }`}
                     >
@@ -961,7 +995,7 @@ export function CloudDrivePage() {
                 Cloud Read Access Disabled
               </h3>
               <p className="text-[13.5px] text-gray-500">
-                An administrator has restricted Cloud Drive access for your account. Please contact your PocketNode admin if you need access restored.
+                Cloud Drive read access is disabled for your account.
               </p>
             </div>
           ) : activeNav === "Home" ? (
@@ -985,7 +1019,7 @@ export function CloudDrivePage() {
               onOpenFile={openItem}
               onNavigateTab={handleSelectNav}
               onToggleFavorite={handleToggleFavorite}
-              onUploadClick={() => fileInputRef.current?.click()}
+              onUploadClick={() => openUploadModal("files")}
               onNewFolderClick={() => {
                 setNewFolderName("");
                 setNewFolderOpen(true);
@@ -1015,10 +1049,16 @@ export function CloudDrivePage() {
               canWrite={canWrite}
               canUpdate={canUpdate}
               isAdmin={isAdmin}
+              emptyTitle={activeCategory ? `No ${activeCategory.label.toLowerCase()} yet` : undefined}
+              emptySubtitle={
+                activeCategory
+                  ? activeCategory.formats
+                  : undefined
+              }
               onNavigateDir={setCurrentDir}
               onOpenItem={openItem}
               onToggleFavorite={handleToggleFavorite}
-              onUploadClick={() => fileInputRef.current?.click()}
+              onUploadClick={() => openUploadModal("files")}
               onNewFolderClick={() => {
                 setNewFolderName("");
                 setNewFolderOpen(true);
@@ -1051,7 +1091,7 @@ export function CloudDrivePage() {
               canUpdate={canUpdate}
               isAdmin={isAdmin}
               uploading={uploading}
-              onUploadClick={() => photoInputRef.current?.click()}
+              onUploadClick={() => openUploadModal("photos")}
               onOpenPhoto={openPhotoLightbox}
               onToggleFavorite={handleToggleFavorite}
               onBatchFavorite={handleBatchFavoritePhotos}
@@ -1079,12 +1119,12 @@ export function CloudDrivePage() {
               </p>
             </div>
           ) : layout === "list" ? (
-            <div className="w-full bg-white border border-gray-200 rounded-2xl shadow-xs px-2 sm:px-3 py-1">
-              <div className="grid grid-cols-12 items-center px-2 sm:px-3 py-3 border-b border-gray-200/70 text-[12.5px] sm:text-[13px] font-medium text-gray-500 select-none">
+            <div className="pn-neu-card w-full rounded-2xl p-1.5 sm:p-2 overflow-visible">
+              <div className="hidden sm:grid grid-cols-12 items-center px-3 sm:px-3.5 py-2.5 border-b border-gray-200/70 text-[12.5px] font-semibold text-gray-600 select-none">
                 <button
                   type="button"
                   onClick={() => setSortAsc((v) => !v)}
-                  className="col-span-9 sm:col-span-6 flex items-center gap-1.5 cursor-pointer hover:text-gray-800 text-left"
+                  className="col-span-6 flex items-center gap-1.5 cursor-pointer hover:text-gray-900 text-left"
                 >
                   <span>Name</span>
                   <ArrowUp
@@ -1093,12 +1133,12 @@ export function CloudDrivePage() {
                     }`}
                   />
                 </button>
-                <div className="hidden sm:block sm:col-span-3">Modified</div>
-                <div className="hidden sm:block sm:col-span-2">Size</div>
-                <div className="col-span-3 sm:col-span-1 text-right" />
+                <div className="col-span-3">Modified</div>
+                <div className="col-span-2">Size</div>
+                <div className="col-span-1 text-right" />
               </div>
 
-              <div className="divide-y divide-gray-100">
+              <div className="divide-y divide-gray-200/60">
                 {displayedItems.map((item) => {
                   const isStarred = !item.isDir && favoritePaths.has(item.path);
                   const canModify = canUpdate && (isAdmin || item.can_delete);
@@ -1111,46 +1151,53 @@ export function CloudDrivePage() {
                       onTouchEnd={clearLongPress}
                       onTouchCancel={clearLongPress}
                       onContextMenu={(e) => handleContextMenu(e, item)}
-                      className="group grid grid-cols-12 items-center px-2 sm:px-3 py-3 sm:py-3.5 hover:bg-[#F8FAFC]/80 transition-colors cursor-pointer rounded-lg select-none"
+                      className="group flex items-center justify-between gap-2.5 sm:grid sm:grid-cols-12 sm:items-center px-3 py-2.5 sm:px-3.5 sm:py-3 hover:bg-black/[0.03] transition-colors cursor-pointer rounded-xl select-none"
                     >
-                      <div className="col-span-9 sm:col-span-6 flex items-center gap-3 sm:gap-3.5 min-w-0 pr-2 sm:pr-3">
+                      <div className="flex-1 min-w-0 sm:col-span-6 flex items-center gap-3 pr-1 sm:pr-2">
                         <FileTypeIcon file={item} />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[14px] sm:text-[15px] font-medium text-gray-900 truncate group-hover:text-[#1A73E8] transition-colors">
+                            <span className="text-[14.5px] sm:text-[14px] font-medium text-gray-900 truncate">
                               {item.name}
                             </span>
                             {isStarred && (
-                              <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
+                              <Star className="w-3.5 h-3.5 text-gray-700 fill-gray-700 shrink-0 pn-star-pop" />
                             )}
                           </div>
-                          <div className="sm:hidden text-[11.5px] text-gray-400 mt-0.5 truncate">
+                          <div className="sm:hidden text-[12px] text-gray-500 mt-0.5 truncate">
                             {item.isDir
                               ? "Folder"
-                              : `${formatBytes(item.size)}, ${formatRelativeTime(item.modified)}`}
+                              : `${formatBytes(item.size)} · ${formatRelativeTime(item.modified)}`}
                           </div>
                         </div>
                       </div>
 
-                      <div className="hidden sm:block sm:col-span-3 text-[14px] text-gray-600 truncate">
+                      <div className="hidden sm:block sm:col-span-3 text-[13px] text-gray-500 truncate pr-2">
                         {item.isDir ? "Folder" : formatRelativeTime(item.modified)}
                       </div>
 
-                      <div className="hidden sm:block sm:col-span-2 text-[14px] text-gray-600">
+                      <div className="hidden sm:block sm:col-span-2 text-[13px] text-gray-500 truncate">
                         {item.isDir ? "-" : formatBytes(item.size)}
                       </div>
 
-                      <div className="col-span-3 sm:col-span-1 flex items-center justify-end gap-0.5 sm:gap-1 relative">
+                      <div className="shrink-0 sm:col-span-1 flex items-center justify-end gap-0.5 relative">
                         {!item.isDir && (
-                          <a
-                            href={mediaUrl(item.path, { download: true })}
-                            download={item.name}
-                            onClick={(e) => e.stopPropagation()}
-                            className="p-2 sm:p-1.5 rounded-lg text-gray-500 hover:bg-blue-50 hover:text-[#1A73E8] transition-colors"
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              downloadFile(
+                                mediaUrl(item.path, { download: true }),
+                                item.name,
+                                item.size || 0
+                              );
+                            }}
+                            className="p-2 sm:p-1.5 rounded-full text-gray-500 hover:bg-gray-200/70 hover:text-gray-900 transition-colors cursor-pointer"
                             title={`Download ${item.name}`}
+                            aria-label={`Download ${item.name}`}
                           >
                             <Download className="w-[17px] h-[17px]" />
-                          </a>
+                          </button>
                         )}
                         <button
                           type="button"
@@ -1158,7 +1205,7 @@ export function CloudDrivePage() {
                             e.stopPropagation();
                             setOpenMenuId((cur) => (cur === item.path ? null : item.path));
                           }}
-                          className="p-2 sm:p-1.5 rounded-lg text-gray-500 hover:bg-gray-200/70 hover:text-gray-800 transition-colors cursor-pointer"
+                          className="p-2 sm:p-1.5 rounded-full text-gray-500 hover:bg-gray-200/70 hover:text-gray-900 transition-colors cursor-pointer"
                           aria-label={`Menu for ${item.name}`}
                           title="More actions"
                         >
@@ -1168,7 +1215,7 @@ export function CloudDrivePage() {
                         {openMenuId === item.path && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-2 top-9 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-40"
+                            className="pn-glass-dialog pn-menu-in absolute right-2 top-9 w-48 rounded-2xl py-1.5 z-40"
                           >
                             <button
                               type="button"
@@ -1176,21 +1223,27 @@ export function CloudDrivePage() {
                                 setOpenMenuId(null);
                                 openItem(item);
                               }}
-                              className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+                              className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
                             >
-                              <Eye className="w-3.5 h-3.5 text-gray-500" />
+                              <Eye className="w-3.5 h-3.5 text-gray-600" />
                               <span>{item.isDir ? "Open Folder" : "Preview"}</span>
                             </button>
                             {!item.isDir && (
-                              <a
-                                href={mediaUrl(item.path, { download: true })}
-                                download={item.name}
-                                onClick={() => setOpenMenuId(null)}
-                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5"
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  downloadFile(
+                                    mediaUrl(item.path, { download: true }),
+                                    item.name,
+                                    item.size || 0
+                                  );
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
                               >
-                                <Download className="w-3.5 h-3.5 text-gray-500" />
+                                <Download className="w-3.5 h-3.5 text-gray-600" />
                                 <span>Download</span>
-                              </a>
+                              </button>
                             )}
                             {!item.isDir && canUpdate && (isAdmin || item.kind !== "audio") && (
                               <button
@@ -1199,9 +1252,9 @@ export function CloudDrivePage() {
                                   setOpenMenuId(null);
                                   handleToggleFavorite(item);
                                 }}
-                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
                               >
-                                <Star className="w-3.5 h-3.5 text-amber-500" />
+                                <Star className={`w-3.5 h-3.5 ${isStarred ? "text-gray-900 fill-gray-900" : "text-gray-600"}`} />
                                 <span>{isStarred ? "Unstar" : "Add to Starred"}</span>
                               </button>
                             )}
@@ -1210,9 +1263,9 @@ export function CloudDrivePage() {
                                 <button
                                   type="button"
                                   onClick={() => openMoveModal(item)}
-                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
                                 >
-                                  <FolderInput className="w-3.5 h-3.5 text-[#1A73E8]" />
+                                  <FolderInput className="w-3.5 h-3.5 text-gray-600" />
                                   <span>Move to...</span>
                                 </button>
                                 <button
@@ -1222,9 +1275,9 @@ export function CloudDrivePage() {
                                     setRenameTarget(item);
                                     setRenameValue(item.name);
                                   }}
-                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 cursor-pointer"
+                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2.5 cursor-pointer"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5 text-gray-500" />
+                                  <Edit3 className="w-3.5 h-3.5 text-gray-600" />
                                   <span>Rename</span>
                                 </button>
                                 <button
@@ -1249,7 +1302,7 @@ export function CloudDrivePage() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 pt-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5 pt-1">
               {displayedItems.map((item) => {
                 const isStarred = !item.isDir && favoritePaths.has(item.path);
                 const canModify = canUpdate && (isAdmin || item.can_delete);
@@ -1262,45 +1315,67 @@ export function CloudDrivePage() {
                     onTouchEnd={clearLongPress}
                     onTouchCancel={clearLongPress}
                     onContextMenu={(e) => handleContextMenu(e, item)}
-                    className="relative group bg-white border border-gray-200 hover:border-[#1A73E8]/45 hover:bg-white hover:shadow-md rounded-2xl p-4 flex flex-col justify-between transition-all cursor-pointer select-none shadow-xs"
+                    className="pn-neu-tile relative group rounded-2xl p-2.5 sm:p-3 flex flex-col justify-between gap-2.5 h-full cursor-pointer select-none"
                   >
-                    <div className="flex items-start justify-between mb-4">
-                      <FileTypeIcon file={item} size="lg" />
-                      <div className="flex items-center gap-0.5 relative" onClick={(e) => e.stopPropagation()}>
-                        {!item.isDir && (
-                          <a
-                            href={mediaUrl(item.path, { download: true })}
-                            download={item.name}
-                            className="p-1.5 rounded-lg text-gray-400 hover:text-[#1A73E8] hover:bg-blue-50"
-                            title="Download"
-                          >
-                            <Download className="w-4 h-4" />
-                          </a>
-                        )}
+                    <GridFileVisual item={item} />
+                    <div className="flex items-start justify-between gap-1 px-0.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <div className="text-[13px] sm:text-[13.5px] font-semibold text-gray-900 truncate">
+                            {item.name}
+                          </div>
+                          {isStarred && (
+                            <Star className="w-3 h-3 text-gray-700 fill-gray-700 shrink-0 pn-star-pop" />
+                          )}
+                        </div>
+                        <div className="text-[11px] sm:text-[11.5px] text-gray-500 mt-0.5 truncate">
+                          {item.isDir
+                            ? "Folder"
+                            : `${formatBytes(item.size)} · ${formatRelativeTime(item.modified)}`}
+                        </div>
+                      </div>
+                      <div className="flex items-center relative shrink-0 -mr-1" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() =>
                             setOpenMenuId((cur) => (cur === item.path ? null : item.path))
                           }
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-gray-800 hover:bg-gray-100 cursor-pointer"
+                          className="p-1 rounded-full text-gray-500 hover:text-gray-900 hover:bg-gray-200/70 cursor-pointer"
                           title="More actions"
                         >
                           <MoreVertical className="w-4 h-4" />
                         </button>
 
                         {openMenuId === item.path && (
-                          <div className="absolute right-0 top-8 w-44 bg-white rounded-xl shadow-lg border border-gray-100 py-1.5 z-40">
+                          <div className="pn-glass-dialog pn-menu-in absolute right-0 top-8 w-44 rounded-2xl py-1.5 z-40">
                             <button
                               type="button"
                               onClick={() => {
                                 setOpenMenuId(null);
                                 openItem(item);
                               }}
-                              className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2 cursor-pointer"
+                              className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2 cursor-pointer"
                             >
-                              <Eye className="w-3.5 h-3.5 text-gray-500" />
+                              <Eye className="w-3.5 h-3.5 text-gray-600" />
                               <span>{item.isDir ? "Open Folder" : "Preview"}</span>
                             </button>
+                            {!item.isDir && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  downloadFile(
+                                    mediaUrl(item.path, { download: true }),
+                                    item.name,
+                                    item.size || 0
+                                  );
+                                }}
+                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5 text-gray-600" />
+                                <span>Download</span>
+                              </button>
+                            )}
                             {!item.isDir && canUpdate && (isAdmin || item.kind !== "audio") && (
                               <button
                                 type="button"
@@ -1308,9 +1383,9 @@ export function CloudDrivePage() {
                                   setOpenMenuId(null);
                                   handleToggleFavorite(item);
                                 }}
-                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2 cursor-pointer"
+                                className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2 cursor-pointer"
                               >
-                                <Star className="w-3.5 h-3.5 text-amber-500" />
+                                <Star className={`w-3.5 h-3.5 ${isStarred ? "text-gray-900 fill-gray-900" : "text-gray-600"}`} />
                                 <span>{isStarred ? "Unstar" : "Add to Starred"}</span>
                               </button>
                             )}
@@ -1319,9 +1394,9 @@ export function CloudDrivePage() {
                                 <button
                                   type="button"
                                   onClick={() => openMoveModal(item)}
-                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2 cursor-pointer"
+                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2 cursor-pointer"
                                 >
-                                  <FolderInput className="w-3.5 h-3.5 text-[#1A73E8]" />
+                                  <FolderInput className="w-3.5 h-3.5 text-gray-600" />
                                   <span>Move to...</span>
                                 </button>
                                 <button
@@ -1331,9 +1406,9 @@ export function CloudDrivePage() {
                                     setRenameTarget(item);
                                     setRenameValue(item.name);
                                   }}
-                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-50 flex items-center gap-2 cursor-pointer"
+                                  className="w-full text-left px-3.5 py-2 text-[13px] text-gray-700 hover:bg-gray-100/70 flex items-center gap-2 cursor-pointer"
                                 >
-                                  <Edit3 className="w-3.5 h-3.5 text-gray-500" />
+                                  <Edit3 className="w-3.5 h-3.5 text-gray-600" />
                                   <span>Rename</span>
                                 </button>
                                 <button
@@ -1353,21 +1428,6 @@ export function CloudDrivePage() {
                         )}
                       </div>
                     </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <div className="text-[14.5px] font-semibold text-gray-900 truncate group-hover:text-[#1A73E8]">
-                          {item.name}
-                        </div>
-                        {isStarred && (
-                          <Star className="w-3.5 h-3.5 text-amber-400 fill-amber-400 shrink-0" />
-                        )}
-                      </div>
-                      <div className="text-[12px] text-gray-500 mt-1 truncate">
-                        {item.isDir
-                          ? "Folder"
-                          : `${formatRelativeTime(item.modified)}, ${formatBytes(item.size)}`}
-                      </div>
-                    </div>
                   </div>
                 );
               })}
@@ -1380,26 +1440,170 @@ export function CloudDrivePage() {
       {canRead && canWrite && activeNav !== "Settings" && activeNav !== "Home" && (
         <button
           type="button"
-          onClick={() =>
-            activeNav === "Photos" ? photoInputRef.current?.click() : fileInputRef.current?.click()
-          }
+          onClick={() => openUploadModal(activeNav === "Photos" ? "photos" : "files")}
           aria-label="Upload files"
           title="Upload files"
           style={{ bottom: "calc(5.35rem + env(safe-area-inset-bottom, 0px))" }}
-          className={`fixed right-4 z-40 lg:hidden grid place-items-center w-16 h-16 rounded-full bg-white hover:bg-gray-50 active:scale-95 text-gray-900 border border-gray-200/90 shadow-lg shadow-black/15 cursor-pointer transition-all duration-300 ease-out ${
+          className={`pn-neu-pill fixed right-4 z-40 lg:hidden grid place-items-center w-16 h-16 rounded-full active:scale-95 text-gray-900 cursor-pointer transition-all duration-300 ease-out ${
             fabVisible ? "translate-y-0 opacity-100" : "translate-y-24 opacity-0 pointer-events-none"
           }`}
         >
-          <Plus className="w-7 h-7" />
+          <Plus className={`w-7 h-7 transition-transform duration-200 ${uploadModalOpen ? "rotate-45" : ""}`} />
         </button>
+      )}
+
+      {/* ==================== MULTI-FILE UPLOAD MODAL ==================== */}
+      {uploadModalOpen && (
+        <div
+          onClick={() => setUploadModalOpen(false)}
+          className="pn-dialog-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="pn-glass-dialog pn-modal-in w-full max-w-lg rounded-3xl overflow-hidden flex flex-col max-h-[85vh]"
+          >
+            <div className="px-5 py-4 border-b border-gray-200/70 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-[16.5px] font-bold text-[#111827]">
+                  {uploadModalMode === "photos" ? "Upload Photos & Videos" : "Upload Multiple Files"}
+                </h3>
+                <p className="text-[12px] text-gray-500 mt-0.5">
+                  {currentDir ? `Upload to /${currentDir}` : "Upload to My Storage"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUploadModalOpen(false)}
+                className="p-1.5 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700 cursor-pointer"
+                aria-label="Close upload dialog"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setUploadDragActive(true);
+                }}
+                onDragLeave={() => setUploadDragActive(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setUploadDragActive(false);
+                  if (e.dataTransfer?.files?.length) {
+                    addQueuedFiles(e.dataTransfer.files);
+                  }
+                }}
+                className={`pn-neu-inset rounded-2xl p-4 sm:p-5 text-center border-2 border-dashed transition-colors ${
+                  uploadDragActive ? "border-[#111827]" : "border-gray-300/80"
+                }`}
+              >
+                <div className="w-11 h-11 rounded-2xl pn-neu-tile mx-auto mb-2.5 flex items-center justify-center text-[#111827]">
+                  <Upload className={`w-5 h-5 ${uploadDragActive ? "pn-anim-upload" : ""}`} />
+                </div>
+                <p className="text-[13.5px] font-semibold text-gray-900 mb-3">
+                  Select multiple files or drag &amp; drop here
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="pn-neu-tile h-9 px-3.5 rounded-xl text-[13px] font-semibold text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Select Files</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="pn-neu-tile h-9 px-3.5 rounded-xl text-[13px] font-semibold text-[#111827] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Photos / Videos</span>
+                  </button>
+                </div>
+              </div>
+
+              {queuedFiles.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[12.5px] px-0.5">
+                    <span className="font-semibold text-gray-800">
+                      {queuedFiles.length} file{queuedFiles.length === 1 ? "" : "s"} selected (
+                      {formatBytes(queuedFiles.reduce((acc, f) => acc + (f.size || 0), 0))})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQueuedFiles([])}
+                      className="text-gray-500 hover:text-gray-900 font-medium cursor-pointer"
+                    >
+                      Clear all
+                    </button>
+                  </div>
+                  <div className="pn-neu-inset rounded-2xl divide-y divide-gray-200/60 max-h-52 overflow-y-auto">
+                    {queuedFiles.map((file, idx) => (
+                      <div
+                        key={`${file.name}-${file.size}-${file.lastModified}-${idx}`}
+                        className="px-3 py-2 flex items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <FileTypeIcon file={{ name: file.name, isDir: false }} size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[13px] font-medium text-gray-900 truncate">
+                              {file.name}
+                            </div>
+                            <div className="text-[11px] text-gray-500">
+                              {formatBytes(file.size || 0)}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setQueuedFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1.5 rounded-full text-gray-400 hover:bg-gray-200/60 hover:text-gray-800 cursor-pointer shrink-0"
+                          aria-label={`Remove ${file.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-gray-200/70 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUploadModalOpen(false)}
+                className="h-9 px-4 rounded-xl text-[13px] font-semibold text-gray-600 hover:bg-gray-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!queuedFiles.length}
+                onClick={handleStartQueuedUpload}
+                className="h-9 px-4 rounded-xl text-[13px] font-semibold bg-[#111827] hover:bg-[#1F2937] disabled:opacity-45 text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>
+                  Upload{queuedFiles.length ? ` (${queuedFiles.length})` : ""}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* ==================== NEW FOLDER MODAL ==================== */}
       {newFolderOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
+        <div className="pn-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateFolder}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 w-full max-w-md p-6"
+            className="pn-glass-dialog pn-modal-in rounded-3xl w-full max-w-md p-6"
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[16px] font-bold text-[#111827]">Create New Folder</h3>
@@ -1417,7 +1621,7 @@ export function CloudDrivePage() {
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
               placeholder="Folder name (e.g., Work Archives)"
-              className="w-full h-10 px-3.5 rounded-lg border border-gray-300 focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 outline-none text-[14px] mb-4"
+              className="w-full h-10 px-3.5 rounded-lg border border-gray-300 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 outline-none text-[14px] mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1429,7 +1633,7 @@ export function CloudDrivePage() {
               </button>
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-lg text-[13px] font-semibold bg-[#1A73E8] hover:bg-[#1557B0] text-white cursor-pointer"
+                className="h-9 px-3.5 rounded-lg text-[13px] font-semibold bg-[#111827] hover:bg-[#1F2937] text-white cursor-pointer"
               >
                 Create
               </button>
@@ -1440,10 +1644,10 @@ export function CloudDrivePage() {
 
       {/* ==================== RENAME MODAL ==================== */}
       {renameTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 p-4">
+        <div className="pn-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 w-full max-w-md p-6"
+            className="pn-glass-dialog pn-modal-in rounded-3xl w-full max-w-md p-6"
           >
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-[16px] font-bold text-[#111827]">Rename Item</h3>
@@ -1460,7 +1664,7 @@ export function CloudDrivePage() {
               autoFocus
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
-              className="w-full h-10 px-3.5 rounded-lg border border-gray-300 focus:border-[#1A73E8] focus:ring-2 focus:ring-[#1A73E8]/20 outline-none text-[14px] mb-4"
+              className="w-full h-10 px-3.5 rounded-lg border border-gray-300 focus:border-gray-900 focus:ring-2 focus:ring-gray-900/15 outline-none text-[14px] mb-4"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -1472,7 +1676,7 @@ export function CloudDrivePage() {
               </button>
               <button
                 type="submit"
-                className="h-9 px-3.5 rounded-lg text-[13px] font-semibold bg-[#1A73E8] hover:bg-[#1557B0] text-white cursor-pointer"
+                className="h-9 px-3.5 rounded-lg text-[13px] font-semibold bg-[#111827] hover:bg-[#1F2937] text-white cursor-pointer"
               >
                 Rename
               </button>
@@ -1509,8 +1713,8 @@ export function CloudDrivePage() {
 
       {/* ==================== FILE PREVIEW MODAL ==================== */}
       {previewItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/50 p-3 sm:p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-gray-100 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="pn-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+          <div className="pn-glass-dialog pn-modal-in rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <FileTypeIcon file={previewItem} />
@@ -1530,7 +1734,7 @@ export function CloudDrivePage() {
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 flex-1 overflow-y-auto flex flex-col items-center justify-center min-h-[240px] bg-[#F8FAFC]">
+            <div className="p-4 sm:p-6 flex-1 overflow-y-auto flex flex-col items-center justify-center min-h-[240px] bg-white/40">
               {previewItem.kind === "audio" ? (
                 <div className="w-full max-w-md text-center space-y-4">
                   <div className="flex justify-center">
@@ -1545,13 +1749,13 @@ export function CloudDrivePage() {
                   </div>
                   <div className="text-[14.5px] font-semibold text-gray-800">{previewItem.name}</div>
                   <p className="text-[13px] text-gray-500">
-                    Stored on your PocketNode server. Download to view locally.
+                    Download to view this file.
                   </p>
                 </div>
               )}
             </div>
 
-            <div className="px-6 py-3.5 bg-white border-t border-gray-100 flex flex-wrap justify-between items-center gap-3">
+            <div className="px-6 py-3.5 bg-white/55 border-t border-gray-200/70 flex flex-wrap justify-between items-center gap-3">
               <div className="flex items-center gap-3">
                 {canUpdate && (isAdmin || previewItem.kind !== "audio") && (
                   <button
@@ -1567,19 +1771,25 @@ export function CloudDrivePage() {
                     <span>{favoritePaths.has(previewItem.path) ? "Starred" : "Star File"}</span>
                   </button>
                 )}
-                <a
-                  href={mediaUrl(previewItem.path, { download: true })}
-                  download={previewItem.name}
-                  className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#1A73E8] hover:underline"
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadFile(
+                      mediaUrl(previewItem.path, { download: true }),
+                      previewItem.name,
+                      previewItem.size || 0
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-[#111827] hover:underline cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   <span>Download</span>
-                </a>
+                </button>
               </div>
               <button
                 type="button"
                 onClick={() => setPreviewItem(null)}
-                className="px-4 py-2 rounded-xl text-[13.5px] font-medium bg-[#1A73E8] text-white hover:bg-[#1557B0] cursor-pointer"
+                className="px-4 py-2 rounded-xl text-[13.5px] font-medium bg-[#111827] text-white hover:bg-[#1F2937] cursor-pointer"
               >
                 Done
               </button>
@@ -1592,11 +1802,11 @@ export function CloudDrivePage() {
       {actionSheetItem && (
         <div
           onClick={() => setActionSheetItem(null)}
-          className="fixed inset-0 z-50 bg-gray-900/45 flex items-end sm:items-center justify-center p-3"
+          className="pn-dialog-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden pb-safe"
+            className="pn-glass-dialog pn-modal-in rounded-3xl w-full max-w-md overflow-hidden pb-safe"
           >
             <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-3">
               <FileTypeIcon file={actionSheetItem} />
@@ -1636,15 +1846,22 @@ export function CloudDrivePage() {
               </button>
 
               {!actionSheetItem.isDir && (
-                <a
-                  href={mediaUrl(actionSheetItem.path, { download: true })}
-                  download={actionSheetItem.name}
-                  onClick={() => setActionSheetItem(null)}
-                  className="w-full text-left px-4 py-3 rounded-xl text-[14.5px] font-medium text-gray-800 hover:bg-gray-50 flex items-center gap-3"
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = actionSheetItem;
+                    setActionSheetItem(null);
+                    downloadFile(
+                      mediaUrl(target.path, { download: true }),
+                      target.name,
+                      target.size || 0
+                    );
+                  }}
+                  className="w-full text-left px-4 py-3 rounded-xl text-[14.5px] font-medium text-gray-800 hover:bg-gray-50 flex items-center gap-3 cursor-pointer"
                 >
-                  <Download className="w-4 h-4 text-[#1A73E8]" />
+                  <Download className="w-4 h-4 text-gray-700" />
                   <span>Download</span>
-                </a>
+                </button>
               )}
 
               {!actionSheetItem.isDir && canUpdate && (isAdmin || actionSheetItem.kind !== "audio") && (
@@ -1657,7 +1874,7 @@ export function CloudDrivePage() {
                   }}
                   className="w-full text-left px-4 py-3 rounded-xl text-[14.5px] font-medium text-gray-800 hover:bg-gray-50 flex items-center gap-3 cursor-pointer"
                 >
-                  <Star className="w-4 h-4 text-amber-500" />
+                  <Star className="w-4 h-4 text-gray-700" />
                   <span>
                     {favoritePaths.has(actionSheetItem.path) ? "Unstar" : "Add to Starred"}
                   </span>
@@ -1669,9 +1886,9 @@ export function CloudDrivePage() {
                   <button
                     type="button"
                     onClick={() => openMoveModal(actionSheetItem)}
-                    className="w-full text-left px-4 py-3 rounded-xl text-[14.5px] font-medium text-gray-800 hover:bg-blue-50 flex items-center gap-3 cursor-pointer"
+                    className="w-full text-left px-4 py-3 rounded-xl text-[14.5px] font-medium text-gray-800 hover:bg-gray-100/70 flex items-center gap-3 cursor-pointer"
                   >
-                    <FolderInput className="w-4 h-4 text-[#1A73E8]" />
+                    <FolderInput className="w-4 h-4 text-gray-700" />
                     <span>Move to Folder</span>
                   </button>
 
@@ -1710,10 +1927,10 @@ export function CloudDrivePage() {
 
       {/* ==================== MOVE DESTINATION MODAL ==================== */}
       {moveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4">
+        <div className="pn-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleMoveSubmit}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 w-full max-w-md overflow-hidden"
+            className="pn-glass-dialog pn-modal-in rounded-3xl w-full max-w-md overflow-hidden"
           >
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
               <div className="min-w-0 pr-2">
@@ -1737,7 +1954,7 @@ export function CloudDrivePage() {
                     setMoveBrowseDir("");
                     loadMoveFolders("");
                   }}
-                  className="hover:text-[#1A73E8] cursor-pointer"
+                  className="hover:text-gray-900 cursor-pointer"
                 >
                   Root
                 </button>
@@ -1750,7 +1967,7 @@ export function CloudDrivePage() {
                         setMoveBrowseDir(b.path);
                         loadMoveFolders(b.path);
                       }}
-                      className="hover:text-[#1A73E8] cursor-pointer"
+                      className="hover:text-gray-900 cursor-pointer"
                     >
                       {b.label}
                     </button>
@@ -1781,9 +1998,9 @@ export function CloudDrivePage() {
                         className="w-full px-3.5 py-2.5 flex items-center justify-between hover:bg-gray-50 text-left cursor-pointer"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <Folder className="w-4 h-4 text-[#1A73E8] shrink-0" />
+                          <FileTypeIcon file={{ ...folder, isDir: true, kind: "folder" }} size="sm" />
                           <span className="text-[13.5px] font-medium text-gray-800 truncate">
-                            {folder.name}
+                            {categoryForDir(folder.path)?.label || folder.name}
                           </span>
                         </div>
                         <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
@@ -1802,13 +2019,13 @@ export function CloudDrivePage() {
                     value={moveNewFolder}
                     onChange={(e) => setMoveNewFolder(e.target.value)}
                     placeholder="New folder name..."
-                    className="w-full h-10 px-3.5 rounded-xl border border-gray-200 focus:border-[#1A73E8] outline-none text-[13.5px]"
+                    className="w-full h-10 px-3.5 rounded-xl border border-gray-200 focus:border-gray-900 outline-none text-[13.5px]"
                   />
                 </div>
               )}
             </div>
 
-            <div className="px-6 py-3.5 bg-gray-50/70 border-t border-gray-100 flex justify-end gap-2.5">
+            <div className="px-6 py-3.5 bg-white/40 border-t border-gray-200/70 flex justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setMoveTarget(null)}
@@ -1818,7 +2035,7 @@ export function CloudDrivePage() {
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl text-[13.5px] font-semibold bg-[#1A73E8] hover:bg-[#1557B0] text-white cursor-pointer"
+                className="px-5 py-2 rounded-xl text-[13.5px] font-semibold bg-[#111827] hover:bg-[#1F2937] text-white cursor-pointer"
               >
                 Move Here
               </button>
